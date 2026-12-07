@@ -1,13 +1,16 @@
 import { CheckCircle2, Eye, Loader2, Save } from 'lucide-react';
-import type { AnkiNoteItem } from '@ass/shared';
+import type { AnkiNoteItem, MappingPreset } from '@ass/shared';
 
 interface StickyActionDockProps {
   isEnrichNote: boolean;
   currentEnrichNote: AnkiNoteItem | null;
   ankiDecks: string[];
   activeDeck: string;
+  mappingPresets?: MappingPreset[];
+  activeMappingPresetId?: string;
   savingCard: boolean;
   onChangeTargetDeck: (deck: string) => void;
+  onSelectMappingPreset?: (presetId: string) => void;
   onOpenSettings: () => void;
   onOpenPreview: () => void;
   onSaveCard: (advanceNext: boolean) => void;
@@ -18,8 +21,11 @@ export function StickyActionDock({
   currentEnrichNote,
   ankiDecks,
   activeDeck,
+  mappingPresets = [],
+  activeMappingPresetId = '',
   savingCard,
   onChangeTargetDeck,
+  onSelectMappingPreset,
   onOpenSettings,
   onOpenPreview,
   onSaveCard,
@@ -59,6 +65,27 @@ export function StickyActionDock({
                 >
                   {activeDeck || 'Chưa chọn Deck'}
                 </button>
+              )}
+
+              {mappingPresets.length > 0 && onSelectMappingPreset && (
+                <>
+                  <span className="ml-2 font-semibold text-slate-400">Mapping:</span>
+                  <select
+                    value={activeMappingPresetId}
+                    onChange={(e) => {
+                      if (e.target.value) onSelectMappingPreset(e.target.value);
+                    }}
+                    title="Chuyển nhanh cấu hình Mapping đã lưu"
+                    className="max-w-[190px] rounded-lg border border-indigo-200 bg-indigo-50/70 px-2 py-1 text-xs font-semibold text-indigo-800 focus:border-indigo-500 focus:outline-none"
+                  >
+                    {!activeMappingPresetId && <option value="">-- Tùy chỉnh --</option>}
+                    {mappingPresets.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </>
               )}
             </div>
           )}

@@ -19,6 +19,7 @@ import {
   type AnkiNoteItem,
   type AppSettings,
   type AudioTake,
+  type CambridgeDictMode,
   type DictionaryLookupResponse,
   type DictionarySyncEvent,
   type DownloadsFilterMode,
@@ -332,7 +333,7 @@ export function App() {
         );
         draft.setLastInboxBadge({ target: 'example_en', source: sourceHost });
         triggerFieldFlash('example_en');
-        showToast(`Đã nhận Example (EN) từ ${sourceHost}`, 'success');
+        showToast(`Đã nhận Example (${activeLangDef.shortLabel}) từ ${sourceHost}`, 'success');
       } else if (msg.target === 'example_vi') {
         draft.setField('exampleVi', (prev) =>
           msg.mode === 'append' && prev.trim() ? `${prev.trim()}\n${msg.text}` : msg.text,
@@ -353,7 +354,15 @@ export function App() {
         showToast(`Đã nhận IPA "${clean}" từ ${sourceHost}`, 'success');
       }
     },
-    [activeLang, draft, handleLookup, settings.gemini.boldTargetWord, showToast, triggerFieldFlash],
+    [
+      activeLang,
+      activeLangDef.shortLabel,
+      draft,
+      handleLookup,
+      settings.gemini.boldTargetWord,
+      showToast,
+      triggerFieldFlash,
+    ],
   );
 
   const handleInboxImage = useCallback(
@@ -574,6 +583,98 @@ export function App() {
       }
     },
     [activeLang, enrichQueue, resetEditor, settings.languageProfiles, showToast],
+  );
+
+  const handleChangeCambridgeMode = useCallback(
+    async (nextMode: CambridgeDictMode) => {
+      const currentMode: CambridgeDictMode = settings.cambridgeMode || 'english';
+      if (nextMode === currentMode) return;
+      const enProfile =
+        settings.languageProfiles?.en ?? createDefaultLanguageProfile('en');
+      const nextEnProfile = { ...enProfile, cambridgeMode: nextMode };
+      setSettings((prev) => ({
+        ...prev,
+        cambridgeMode: nextMode,
+        languageProfiles: {
+          ...prev.languageProfiles,
+          en: nextEnProfile,
+        },
+      }));
+      const modeLabel =
+        nextMode === 'learner-english' ? "Cambridge Learner's" : 'Cambridge English';
+      showToast(`Đã chuyển từ điển sang ${modeLabel}.`, 'info');
+      try {
+        const updated = await api.saveSettings({
+          cambridgeMode: nextMode,
+          languageProfiles: {
+            ...settings.languageProfiles,
+            en: nextEnProfile,
+          },
+        });
+        setSettings(updated);
+      } catch {
+        // ignore save error, local state already updated
+      }
+      const currentWord = draft.fields.word.trim();
+      if (activeLang === 'en' && currentWord) {
+        resetWordSyncHistory(currentWord);
+        void handleLookup(currentWord, true, 'en');
+      }
+    },
+    [
+      activeLang,
+      draft.fields.word,
+      handleLookup,
+      resetWordSyncHistory,
+      settings.cambridgeMode,
+      settings.languageProfiles,
+      showToast,
+    ],
+  );
+
+  const handleSelectMappingPreset = useCallback(
+    async (presetId: string) => {
+      const target = (activeProfile.mappingPresets ?? []).find((p) => p.id === presetId);
+      if (!target) return;
+      const nextProfile = {
+        ...activeProfile,
+        defaultDeck: target.defaultDeck,
+        defaultNoteType: target.defaultNoteType,
+        posFormat: target.posFormat,
+        fieldMapping: { ...target.fieldMapping },
+        visibleFields: { ...DEFAULT_FIELD_VISIBILITY, ...target.visibleFields },
+        customFields: target.customFields.map((cf) => ({ ...cf })),
+        activeMappingPresetId: target.id,
+      };
+      setSettings((prev) => ({
+        ...prev,
+        defaultDeck: nextProfile.defaultDeck,
+        defaultNoteType: nextProfile.defaultNoteType,
+        posFormat: nextProfile.posFormat,
+        fieldMapping: nextProfile.fieldMapping,
+        visibleFields: nextProfile.visibleFields,
+        customFields: nextProfile.customFields,
+        languageProfiles: {
+          ...prev.languageProfiles,
+          [activeLang]: nextProfile,
+        },
+      }));
+      setTargetDeck(nextProfile.defaultDeck);
+      enrichQueue.setEnrichDeck(nextProfile.defaultDeck);
+      showToast(`Đã áp dụng cấu hình mapping "${target.name}".`, 'success');
+      try {
+        const updated = await api.saveSettings({
+          languageProfiles: {
+            ...settings.languageProfiles,
+            [activeLang]: nextProfile,
+          },
+        });
+        setSettings(updated);
+      } catch {
+        // ignore save error
+      }
+    },
+    [activeLang, activeProfile, enrichQueue, settings.languageProfiles, showToast],
   );
 
   const handleSelectPos = (nextPos: string) => {
@@ -1259,6 +1360,9 @@ export function App() {
                       true,
                     )
                   }
+                  onChangeCambridgeMode={
+                    activeLang === 'en' ? (mode) => void handleChangeCambridgeMode(mode) : undefined
+                  }
                 />
               </div>
             </div>
@@ -1272,8 +1376,11 @@ export function App() {
           currentEnrichNote={currentEnrichNote}
           ankiDecks={ankiDecks}
           activeDeck={activeDeck}
+          mappingPresets={activeProfile.mappingPresets ?? []}
+          activeMappingPresetId={activeProfile.activeMappingPresetId ?? ''}
           savingCard={savingCard}
           onChangeTargetDeck={setTargetDeck}
+          onSelectMappingPreset={(id) => void handleSelectMappingPreset(id)}
           onOpenSettings={() => setTab('settings')}
           onOpenPreview={() => setPreviewOpen(true)}
           onSaveCard={(advanceNext) => void handleSaveCard(advanceNext)}

@@ -68,7 +68,7 @@ export async function lookupJishoFallback(
     }
 
     const json = (await resp.json()) as JishoApiResponse;
-    const rows = Array.isArray(json.data) ? json.data.slice(0, 6) : [];
+    const rows = Array.isArray(json.data) ? json.data : [];
 
     const readings: DictionaryReadingOption[] = [];
     const entries: DictionaryEntryItem[] = [];

@@ -13,6 +13,7 @@ import {
   type AudioTake,
   type LanguageCode,
   type LanguageProfile,
+  type MappingPreset,
   type TempImageMedia,
 } from '@ass/shared';
 import { getDefaultDownloadsDir } from './services/downloadsScanner.js';
@@ -194,6 +195,41 @@ const LEGACY_GEMINI_SYSTEM_INSTRUCTIONS = new Set([
   'Bạn là trợ lý tạo câu ví dụ học từ vựng. Hãy tuân thủ chính xác yêu cầu, độ khó và ngữ cảnh trong câu lệnh (prompt) của người dùng.',
 ]);
 
+function normalizeMappingPresets(
+  defaults: LanguageProfile,
+  rawPresets?: MappingPreset[],
+): MappingPreset[] {
+  if (!Array.isArray(rawPresets)) return [];
+  const seen = new Set<string>();
+  const result: MappingPreset[] = [];
+  for (const item of rawPresets) {
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id || '').trim();
+    const name = String(item.name || '').trim();
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    result.push({
+      id,
+      name,
+      defaultDeck: String(item.defaultDeck ?? ''),
+      defaultNoteType: String(item.defaultNoteType ?? ''),
+      posFormat:
+        item.posFormat === 'short' || item.posFormat === 'abbr' ? item.posFormat : 'full',
+      fieldMapping: {
+        ...defaults.fieldMapping,
+        ...(item.fieldMapping ?? {}),
+      },
+      visibleFields: {
+        ...defaults.visibleFields,
+        ...(item.visibleFields ?? {}),
+      },
+      customFields: Array.isArray(item.customFields) ? item.customFields : [],
+      updatedAt: item.updatedAt || new Date().toISOString(),
+    });
+  }
+  return result;
+}
+
 function mergeLanguageProfile(
   lang: LanguageCode,
   base: LanguageProfile,
@@ -208,6 +244,17 @@ function mergeLanguageProfile(
     rawPrompt && LEGACY_GEMINI_PROMPTS.has(rawPrompt.trim())
       ? defaults.geminiPrompt
       : rawPrompt;
+  const mappingPresets = normalizeMappingPresets(
+    defaults,
+    override?.mappingPresets !== undefined ? override.mappingPresets : base.mappingPresets,
+  );
+  const rawActivePresetId =
+    override?.activeMappingPresetId !== undefined
+      ? override.activeMappingPresetId
+      : (base.activeMappingPresetId ?? '');
+  const activeMappingPresetId = mappingPresets.some((p) => p.id === rawActivePresetId)
+    ? rawActivePresetId
+    : '';
   return {
     defaultDeck: override?.defaultDeck ?? base.defaultDeck ?? defaults.defaultDeck,
     defaultNoteType: override?.defaultNoteType ?? base.defaultNoteType ?? defaults.defaultNoteType,
@@ -238,6 +285,8 @@ function mergeLanguageProfile(
       : Array.isArray(base.customFields)
         ? base.customFields
         : [],
+    mappingPresets,
+    activeMappingPresetId,
     ttsInstructions:
       override?.ttsInstructions !== undefined
         ? override.ttsInstructions

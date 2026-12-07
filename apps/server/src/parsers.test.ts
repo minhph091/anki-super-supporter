@@ -542,6 +542,146 @@ test('parseWeblioHtml extracts 読み方, Japanese POS, definitions, expanded ex
   assert.equal(buildJapaneseFurigana('コスパ', 'こすぱ'), '');
 });
 
+test('parseWeblioHtml loads all Weblio dictionaries (Jtnhj, Wnryj, Jmayh, OL, Knjjn) and preserves Sgkdj inline POS senses without truncating', () => {
+  const fullHtml = `
+    <html><body>
+      <div class="pbarT"><div class="pbarTL">実用日本語表現辞典</div></div>
+      <div class="clrBc"></div>
+      <div class="kijiWrp">
+        <div class="kiji">
+          <h2 class="midashigo" title="意味">意味</h2>
+          <div class="Jtnhj">
+            読み方：いみ
+            <br><br>
+            <h3>意味とは</h3>
+            意味とは、<a class="crosslink">言葉</a>や行為が表している内容のことである。
+            <div class="flex-rectangle-ads-frame ad-blank"><script>googletag.cmd.push(function(){});</script></div>
+            <br><br>
+            また、物事に価値があるかどうかを指す場合もある。
+          </div>
+        </div>
+      </div>
+
+      <div class="pbarT"><div class="pbarTL">デジタル大辞泉</div></div>
+      <div class="clrBc"></div>
+      <div class="kijiWrp">
+        <div class="kiji">
+          <h2 class="midashigo" title="大丈夫">だい‐じょうぶ【大丈夫】</h2>
+          <div class="Sgkdj">
+            <p>読み方：だいじょうぶ</p>
+            <p><span class="hinshi">［形動］</span>［文］［ナリ］</p>
+            <p><b>１</b> あぶなげがなく安心できるさま。</p>
+            <p><span class="hinshi">［副］</span>まちがいなく。確かに。「―約束は忘れないよ」</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="pbarT"><div class="pbarTL">気象庁 予報用語</div></div>
+      <div class="clrBc"></div>
+      <div class="kijiWrp">
+        <div class="kiji">
+          <h2 class="midashigo" title="台風">台風</h2>
+          <div class="Jmayh">
+            <dl>
+              <dt>分野：</dt><dd>台風に関する用語</dd>
+              <dt>意味：</dt><dd>最大風速がおよそ17m/s以上のもの。</dd>
+            </dl>
+          </div>
+        </div>
+      </div>
+
+      <div class="pbarT"><div class="pbarTL">航空軍事用語辞典++</div></div>
+      <div class="clrBc"></div>
+      <div class="kijiWrp">
+        <div class="kiji">
+          <h2 class="midashigo" title="台風">【台風】(たいふう)</h2>
+          <ol>
+            <li>Typhoon. 気象現象の一つ。</li>
+            <li>最大風速が34ノット以上の熱帯低気圧。</li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="pbarT"><div class="pbarTL">Weblio日本語例文用例辞書</div></div>
+      <div class="clrBc"></div>
+      <div class="kijiWrp">
+        <div class="kiji">
+          <h2 class="midashigo" title="意味">「意味」の例文</h2>
+          <div class="Wnryj">
+            <ul>
+              <li>例文1です。</li><li>例文2です。</li><li>例文3です。</li>
+              <li>例文4です。</li><li>例文5です。</li><li>例文6です。</li>
+              <li>例文7です。</li><li>例文8です。</li><li>例文9です。</li>
+              <li>例文10です。</li>
+            </ul>
+            <div class="wnryjNotice">機械生成に関する注意書き</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pbarT"><div class="pbarTL">短編小説作品名辞典</div></div>
+      <div class="clrBc"></div>
+      <div class="kijiWrp">
+        <div class="kiji">
+          <h2 class="midashigo" title="意味">意味</h2>
+          <div class="Tssmj"><p>作者テスト</p></div>
+        </div>
+      </div>
+    </body></html>
+  `;
+
+  const res = parseWeblioHtml(fullHtml, 'https://www.weblio.jp/content/%E6%84%8F%E5%91%B3', '意味');
+  const sources = res.entries.map((e) => e.sourceName);
+  assert.deepEqual(sources, [
+    'デジタル大辞泉',
+    '実用日本語表現辞典',
+    'Weblio日本語例文用例辞書',
+    '気象庁 予報用語',
+    '航空軍事用語辞典++',
+  ]);
+
+  // Verify Jtnhj extracted reading + both paragraphs without ad script
+  const jtnhj = res.entries.find((e) => e.sourceName === '実用日本語表現辞典')!;
+  assert.equal(jtnhj.reading, 'いみ');
+  assert.equal(jtnhj.blocks[0].senses.length, 2);
+  assert.equal(
+    jtnhj.blocks[0].senses[0].definition,
+    '【意味とは】 意味とは、言葉や行為が表している内容のことである。',
+  );
+  assert.equal(
+    jtnhj.blocks[0].senses[1].definition,
+    'また、物事に価値があるかどうかを指す場合もある。',
+  );
+  assert.equal(
+    jtnhj.blocks[0].senses.some((s) => s.definition.includes('googletag')),
+    false,
+  );
+
+  // Verify Sgkdj preserved the inline ［副］ sense while still skipping pure ［形動］［文］［ナリ］
+  const sgkdj = res.entries.find((e) => e.sourceName === 'デジタル大辞泉')!;
+  assert.equal(sgkdj.pos, '形動');
+  assert.equal(sgkdj.blocks[0].senses.length, 2);
+  assert.equal(
+    sgkdj.blocks[0].senses[1].definition,
+    '［副］まちがいなく。確かに。「―約束は忘れないよ」',
+  );
+
+  // Verify Jmayh <dl> and OL entries
+  const jmayh = res.entries.find((e) => e.sourceName === '気象庁 予報用語')!;
+  assert.equal(jmayh.blocks[0].senses[1].definition, '意味： 最大風速がおよそ17m/s以上のもの。');
+
+  const mil = res.entries.find((e) => e.sourceName === '航空軍事用語辞典++')!;
+  assert.equal(mil.blocks[0].senses.length, 2);
+
+  // Verify Wnryj kept all 10 examples (no 8-item truncation) and stripped notice
+  const wnryj = res.entries.find((e) => e.sourceName === 'Weblio日本語例文用例辞書')!;
+  assert.equal(wnryj.blocks[0].senses.length, 10);
+  assert.equal(
+    wnryj.blocks[0].senses.some((s) => s.definition.includes('注意書き')),
+    false,
+  );
+});
+
 test('stripHtmlToPlainText removes HTML formatting and optional bullets/quotes', () => {
   const dirty =
     '<p style="color:red">• &ldquo;<b>She</b> is <i>very</i>&nbsp;resilient.&rdquo;</p>';

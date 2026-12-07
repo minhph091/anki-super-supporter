@@ -1,4 +1,5 @@
-import { Eye, EyeOff, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { Bookmark, BookmarkPlus, Check, Eye, EyeOff, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import {
   DEFAULT_FIELD_VISIBILITY,
   getLanguageDefinition,
@@ -28,6 +29,10 @@ interface AnkiSettingsSectionProps {
   onUpdateEditingProfile: (updater: (curr: LanguageProfile) => LanguageProfile) => void;
   onModelChange: (modelName: string) => void;
   onLoadAnkiMeta: () => void;
+  onSaveMappingPreset: (name: string) => void;
+  onUpdateActiveMappingPreset: () => void;
+  onApplyMappingPreset: (presetId: string) => void;
+  onDeleteMappingPreset: (presetId: string) => void;
   onAddCustomField: (ankiField?: string, label?: string) => void;
   onAutoImportUnmappedFields: () => void;
   onUpdateCustomField: (id: string, patch: Partial<CustomFieldConfig>) => void;
@@ -48,11 +53,29 @@ export function AnkiSettingsSection({
   onUpdateEditingProfile,
   onModelChange,
   onLoadAnkiMeta,
+  onSaveMappingPreset,
+  onUpdateActiveMappingPreset,
+  onApplyMappingPreset,
+  onDeleteMappingPreset,
   onAddCustomField,
   onAutoImportUnmappedFields,
   onUpdateCustomField,
   onDeleteCustomField,
 }: AnkiSettingsSectionProps) {
+  const [presetNameInput, setPresetNameInput] = useState('');
+  const mappingPresets = editingProfile.mappingPresets ?? [];
+  const activePreset = mappingPresets.find(
+    (p) => p.id === editingProfile.activeMappingPresetId,
+  );
+  const suggestedPresetName =
+    editingProfile.defaultDeck || editingProfile.defaultNoteType || `Mapping ${editingLangDef.shortLabel}`;
+
+  const handleSaveNewPreset = () => {
+    const clean = (presetNameInput.trim() || suggestedPresetName).trim();
+    if (!clean) return;
+    onSaveMappingPreset(clean);
+    setPresetNameInput('');
+  };
   const effectiveVis = {
     ...DEFAULT_FIELD_VISIBILITY,
     ...(editingProfile.visibleFields ?? {}),
@@ -146,6 +169,96 @@ export function AnkiSettingsSection({
               </button>
             );
           })}
+        </div>
+      </div>
+
+      {/* Saved Mapping Presets */}
+      <div className="mt-4 rounded-xl border border-slate-200/90 bg-slate-50/60 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <Bookmark className="h-3.5 w-3.5 text-indigo-600" />
+            <span className="text-xs font-bold text-slate-800">
+              Cấu hình Mapping đã lưu ({editingLangDef.shortLabel})
+            </span>
+          </div>
+          {activePreset && (
+            <button
+              type="button"
+              onClick={onUpdateActiveMappingPreset}
+              title={`Ghi đè cấu hình hiện tại vào "${activePreset.name}"`}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-100"
+            >
+              <Check className="h-3 w-3" />
+              Cập nhật “{activePreset.name}”
+            </button>
+          )}
+        </div>
+
+        <p className="mt-1 text-[11px] text-slate-500">
+          Lưu lại bộ Deck, Note Type, ánh xạ trường và trường hiển thị để chuyển nhanh khi tạo thẻ mới.
+        </p>
+
+        {mappingPresets.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            {mappingPresets.map((preset) => {
+              const isActive = preset.id === editingProfile.activeMappingPresetId;
+              return (
+                <div
+                  key={preset.id}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs transition ${
+                    isActive
+                      ? 'border-indigo-400 bg-indigo-50 text-indigo-900 shadow-2xs'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onApplyMappingPreset(preset.id)}
+                    title={`Áp dụng cấu hình "${preset.name}" (${preset.defaultDeck || 'Chưa chọn Deck'} · ${preset.defaultNoteType || 'Chưa chọn Note Type'})`}
+                    className="flex flex-col text-left"
+                  >
+                    <span className="font-semibold leading-tight">{preset.name}</span>
+                    <span className="text-[10px] text-slate-500">
+                      {[preset.defaultDeck, preset.defaultNoteType].filter(Boolean).join(' · ') ||
+                        'Chưa gắn Deck/Note Type'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteMappingPreset(preset.id)}
+                    title={`Xóa cấu hình "${preset.name}"`}
+                    className="ml-1 rounded-md p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={presetNameInput}
+            onChange={(e) => setPresetNameInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleSaveNewPreset();
+              }
+            }}
+            placeholder={`Tên cấu hình mới (VD: ${suggestedPresetName})`}
+            className="min-w-[200px] flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={handleSaveNewPreset}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800"
+          >
+            <BookmarkPlus className="h-3.5 w-3.5" />
+            Lưu cấu hình mới
+          </button>
         </div>
       </div>
 

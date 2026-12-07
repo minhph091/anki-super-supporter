@@ -376,6 +376,8 @@ export function createDefaultLanguageProfile(code: LanguageCode): LanguageProfil
     fieldMapping,
     visibleFields,
     customFields: [],
+    mappingPresets: [],
+    activeMappingPresetId: '',
     ttsInstructions: def.defaultTtsInstructions,
     geminiPrompt: def.defaultGeminiPrompt,
   };

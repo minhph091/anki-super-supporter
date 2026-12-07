@@ -19,6 +19,9 @@ export default defineConfig({
             const isSse = req.url?.startsWith('/api/inbox/stream');
             if (isSse && (code === 'ECONNRESET' || code === 'ECONNREFUSED' || code === 'EPIPE')) {
               if (res && 'writableEnded' in res && !res.writableEnded) {
+                if ('headersSent' in res && !res.headersSent && 'writeHead' in res) {
+                  res.writeHead(503, { 'Content-Type': 'text/plain' });
+                }
                 res.end();
               }
               return;

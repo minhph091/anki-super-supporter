@@ -24,21 +24,29 @@ const PRIMARY_DICT_CLASSES: Record<string, string> = {
   Sjs: '国語辞典',
   Ssd: '国語辞典',
   Jajcw: 'Wiktionary日本語',
+  Wnryj: 'Weblio日本語例文用例辞書',
+  Nchgj: '難読語・季語辞典',
+  Knjjn: '漢字辞典',
+  Ingdj: '隠語大辞典',
+  Jjabc: '時事用語のABC',
+  Jmayh: '気象庁 予報用語',
 };
 
 const SKIP_DICT_CLASSES = new Set([
   'Wkpja',
   'Wkpkm',
   'Tssmj',
-  'Skcin',
-  'Ingdj',
-  'Jmnep',
-  'Osaka',
   'trnsMdlBxDsc',
-  'Jjabc',
-  'Cntnt',
-  'Wblv',
 ]);
+
+const SKIP_DICT_TITLES = new Set([
+  'ウィキペディア',
+  'ウィキペディア小見出し辞書',
+  '短編小説作品名辞典',
+]);
+
+const NOISE_SELECTOR =
+  'script, style, noscript, iframe, ins, .flex-rectangle-ads-frame, .ad-blank, .wnryjNotice, .jajcwLastMd, .ass-pick-def-btn';
 
 function cleanJaText(input: string): string {
   return input
@@ -126,9 +134,21 @@ function parseSgkdjParagraphs(
       if (rawHinshi && !pos) {
         pos = rawHinshi;
       }
-      // If paragraph is purely grammatical metadata (starts with ［ and no numbered sense), skip as definition
+      // Skip only if the paragraph is purely grammatical metadata (no actual definition text after tags)
       if (/^［/.test(raw) && !/^[１-９0-9]/.test(raw)) {
-        return;
+        const withoutMeta = raw
+          .replace(/［[^］]*］/g, '')
+          .replace(/（[^）]*）/g, '')
+          .replace(/\([^)]*\)/g, '')
+          .replace(/《[^》]*》/g, '')
+          .trim();
+        const isClassicalConjugationNote =
+          raw.includes('［文］') &&
+          withoutMeta.length <= 12 &&
+          !/[。、「⇒→]/.test(withoutMeta);
+        if (!withoutMeta || isClassicalConjugationNote) {
+          return;
+        }
       }
     }
 
@@ -166,6 +186,119 @@ function parseSgkdjParagraphs(
   return { readings, pos, senses };
 }
 
+function collectGenericTextBlocks(
+  $: cheerio.CheerioAPI,
+  $root: ReturnType<cheerio.CheerioAPI>,
+): string[] {
+  const blocks: string[] = [];
+  let inlineBuf = '';
+
+  const flushInline = () => {
+    const cleaned = cleanJaText(inlineBuf);
+    inlineBuf = '';
+    if (cleaned) blocks.push(cleaned);
+  };
+
+  $root.contents().each((_, node) => {
+    if (node.type === 'text') {
+      inlineBuf += node.data ?? '';
+      return;
+    }
+    if (node.type !== 'tag') return;
+
+    const tag = node.name.toLowerCase();
+    const $el = $(node);
+
+    if (tag === 'br') {
+      flushInline();
+      return;
+    }
+
+    if (
+      tag === 'a' ||
+      tag === 'span' ||
+      tag === 'b' ||
+      tag === 'strong' ||
+      tag === 'i' ||
+      tag === 'em' ||
+      tag === 'ruby' ||
+      tag === 'sub' ||
+      tag === 'sup' ||
+      tag === 'font' ||
+      tag === 'small'
+    ) {
+      inlineBuf += $el.text();
+      return;
+    }
+
+    flushInline();
+
+    if (tag === 'dl') {
+      let currentDt = '';
+      $el.children().each((__, child) => {
+        const cTag = child.type === 'tag' ? child.name.toLowerCase() : '';
+        const txt = cleanJaText($(child).text());
+        if (!txt) return;
+        if (cTag === 'dt') {
+          if (currentDt) blocks.push(currentDt);
+          currentDt = txt;
+        } else if (cTag === 'dd') {
+          if (currentDt) {
+            blocks.push(`${currentDt} ${txt}`.trim());
+            currentDt = '';
+          } else {
+            blocks.push(txt);
+          }
+        }
+      });
+      if (currentDt) blocks.push(currentDt);
+      return;
+    }
+
+    if (tag === 'ul' || tag === 'ol') {
+      $el.children('li').each((__, liEl) => {
+        const txt = cleanJaText($(liEl).text());
+        if (txt) blocks.push(txt);
+      });
+      return;
+    }
+
+    if (tag === 'table') {
+      const lis = $el.find('li');
+      if (lis.length > 0) {
+        lis.each((__, liEl) => {
+          const txt = cleanJaText($(liEl).text());
+          if (txt) blocks.push(txt);
+        });
+      } else {
+        $el.find('tr').each((__, trEl) => {
+          const txt = cleanJaText($(trEl).text());
+          if (txt) blocks.push(txt);
+        });
+      }
+      return;
+    }
+
+    if (/^h[1-6]$/.test(tag)) {
+      const heading = cleanJaText($el.text());
+      if (heading) blocks.push(`【${heading}】`);
+      return;
+    }
+
+    if (tag === 'p' || tag === 'div' || tag === 'section' || tag === 'article' || tag === 'blockquote') {
+      const nested = collectGenericTextBlocks($, $el);
+      blocks.push(...nested);
+      return;
+    }
+
+    const fallbackTxt = cleanJaText($el.text());
+    if (fallbackTxt) blocks.push(fallbackTxt);
+  });
+
+  flushInline();
+  return blocks;
+}
+
 function parseGenericWeblioBody(
   $: cheerio.CheerioAPI,
   $body: ReturnType<cheerio.CheerioAPI>,
@@ -178,32 +311,58 @@ function parseGenericWeblioBody(
   const readings: string[] = [];
   const senses: DictionarySenseItem[] = [];
 
-  const blocks = $body.find('p, .NetDicBody > div, li');
-  const targets = blocks.length > 0 ? blocks : $body;
+  const $clean = $body.clone();
+  $clean.find(NOISE_SELECTOR).remove();
 
-  targets.each((idx, el) => {
-    const raw = cleanJaText($(el).text());
+  const tagName = ($clean.prop('tagName') ?? '').toLowerCase();
+  const rawBlocks =
+    tagName === 'ol' || tagName === 'ul'
+      ? $clean
+          .children('li')
+          .map((_, liEl) => cleanJaText($(liEl).text()))
+          .get()
+          .filter(Boolean)
+      : collectGenericTextBlocks($, $clean);
+
+  let pendingHeading = '';
+
+  rawBlocks.forEach((raw, idx) => {
     if (!raw || raw.length < 2) return;
 
-    const readingMatch = raw.match(/読み方[：:]\s*([^\n　]+)/);
-    if (readingMatch) {
-      const r = cleanReadingText(readingMatch[1]);
-      if (r && !readings.includes(r)) readings.push(r);
-      if (/^読み方[：:]/.test(raw)) return;
+    // Extract reading line: 読み方：いみ
+    const readingOnlyMatch = raw.match(/^読み方[：:]\s*(.+)$/);
+    if (readingOnlyMatch) {
+      const candidates = readingOnlyMatch[1]
+        .split(/[、,／/]/)
+        .map((c) => cleanReadingText(c))
+        .filter(Boolean);
+      for (const r of candidates) {
+        if (!readings.includes(r)) readings.push(r);
+      }
+      return;
     }
 
-    if (/^(別表記|英語|出典|関連語|広告|PR)/.test(raw)) return;
+    if (/^(別表記[：:]|出典[：:]|関連語[：:]|広告|PR\b)/.test(raw)) return;
 
-    if (!senses.some((s) => s.definition === raw)) {
+    // Attach heading like 【意味とは】 to the next paragraph so definitions stay self-contained
+    if (/^【[^】]+】$/.test(raw)) {
+      pendingHeading = raw;
+      return;
+    }
+
+    const definition = pendingHeading ? `${pendingHeading} ${raw}` : raw;
+    pendingHeading = '';
+
+    if (!senses.some((s) => s.definition === definition)) {
       senses.push({
         id: `${entryPrefix}_g_${idx}`,
-        definition: raw,
+        definition,
         examples: [],
       });
     }
   });
 
-  return { readings, pos: '', senses: senses.slice(0, 8) };
+  return { readings, pos: '', senses };
 }
 
 export function parseWeblioHtml(
@@ -243,27 +402,33 @@ export function parseWeblioHtml(
     const $kiji = $wrp.children('.kiji').first();
     if ($kiji.length === 0) return;
 
-    // Pair each <h2 class="midashigo"> with its immediately following content <div>
+    const $prevPbar = $wrp.prevAll('.pbarT').first();
+    const pbarTitle = cleanJaText($prevPbar.find('.pbarTL').first().text());
+    if (pbarTitle && SKIP_DICT_TITLES.has(pbarTitle)) return;
+
+    // Pair each <h2 class="midashigo"> with its immediately following content element (div, ol, ul, dl, etc.)
     $kiji.children('h2.midashigo').each((_, h2El) => {
       const $h2 = $(h2El);
-      const $contentDiv = $h2.next('div');
-      if ($contentDiv.length === 0) return;
+      const $contentEl = $h2.next();
+      if ($contentEl.length === 0) return;
+      const contentTag = ($contentEl.prop('tagName') ?? '').toLowerCase();
+      if (contentTag === 'hr' || contentTag === 'h2') return;
 
-      const classAttr = ($contentDiv.attr('class') ?? '').trim();
+      const classAttr = ($contentEl.attr('class') ?? '').trim();
       const dictClass = classAttr.split(/\s+/)[0] ?? '';
 
       if (SKIP_DICT_CLASSES.has(dictClass)) return;
-      const sourceName = PRIMARY_DICT_CLASSES[dictClass];
+      const sourceName = pbarTitle || PRIMARY_DICT_CLASSES[dictClass];
       if (!sourceName) return;
 
       const midashigoText = cleanJaText($h2.text());
       const headword = extractCleanHeadword($h2.attr('title'), midashigoText, fallbackWord);
-      const entryId = `weblio_${dictClass}_${entryCounter++}`;
+      const entryId = `weblio_${dictClass || contentTag}_${entryCounter++}`;
 
       const parsed =
         dictClass === 'Sgkdj'
-          ? parseSgkdjParagraphs($, $contentDiv, entryId)
-          : parseGenericWeblioBody($, $contentDiv, entryId);
+          ? parseSgkdjParagraphs($, $contentEl, entryId)
+          : parseGenericWeblioBody($, $contentEl, entryId);
 
       // Fallback reading from h2.midashigo (e.g. た・べる【食べる】 -> たべる)
       if (parsed.readings.length === 0) {
@@ -300,8 +465,16 @@ export function parseWeblioHtml(
     });
   });
 
-  // Sort entries so デジタル大辞泉 & 実用日本語表現辞典 appear first
-  const priorityOrder = ['デジタル大辞泉', '実用日本語表現辞典', 'Weblio国語辞典', '三省堂 大辞林'];
+  // Sort entries so primary Japanese dictionaries appear first, preserving page order for others
+  const priorityOrder = [
+    'デジタル大辞泉',
+    '実用日本語表現辞典',
+    'Weblio国語辞典',
+    '三省堂 大辞林',
+    'Weblio日本語例文用例辞書',
+    'Wiktionary日本語版（日本語カテゴリ）',
+    'Wiktionary日本語',
+  ];
   entries.sort((a, b) => {
     const pa = priorityOrder.indexOf(a.sourceName);
     const pb = priorityOrder.indexOf(b.sourceName);

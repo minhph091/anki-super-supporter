@@ -25,6 +25,7 @@ import {
   type GeminiModelOption,
   type LanguageCode,
   type LanguageProfile,
+  type MappingPreset,
   type OpenAIVoiceOption,
   type ToggleableFieldKey,
 } from '@ass/shared';
@@ -527,6 +528,83 @@ export function SettingsView({
     }));
   };
 
+  const handleSaveMappingPreset = (name: string) => {
+    const cleanName = name.trim();
+    if (!cleanName) return;
+    const preset: MappingPreset = {
+      id: `mp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: cleanName,
+      defaultDeck: editingProfile.defaultDeck,
+      defaultNoteType: editingProfile.defaultNoteType,
+      posFormat: editingProfile.posFormat,
+      fieldMapping: { ...editingProfile.fieldMapping },
+      visibleFields: { ...DEFAULT_FIELD_VISIBILITY, ...(editingProfile.visibleFields ?? {}) },
+      customFields: (editingProfile.customFields ?? []).map((cf) => ({ ...cf })),
+      updatedAt: new Date().toISOString(),
+    };
+    updateEditingProfile((p) => ({
+      ...p,
+      mappingPresets: [...(p.mappingPresets ?? []), preset],
+      activeMappingPresetId: preset.id,
+    }));
+  };
+
+  const handleUpdateActiveMappingPreset = () => {
+    const activeId = editingProfile.activeMappingPresetId;
+    if (!activeId) return;
+    updateEditingProfile((p) => ({
+      ...p,
+      mappingPresets: (p.mappingPresets ?? []).map((preset) =>
+        preset.id === activeId
+          ? {
+              ...preset,
+              defaultDeck: p.defaultDeck,
+              defaultNoteType: p.defaultNoteType,
+              posFormat: p.posFormat,
+              fieldMapping: { ...p.fieldMapping },
+              visibleFields: { ...DEFAULT_FIELD_VISIBILITY, ...(p.visibleFields ?? {}) },
+              customFields: (p.customFields ?? []).map((cf) => ({ ...cf })),
+              updatedAt: new Date().toISOString(),
+            }
+          : preset,
+      ),
+    }));
+  };
+
+  const handleApplyMappingPreset = async (presetId: string) => {
+    const target = (editingProfile.mappingPresets ?? []).find((p) => p.id === presetId);
+    if (!target) return;
+    updateEditingProfile((p) => ({
+      ...p,
+      defaultDeck: target.defaultDeck,
+      defaultNoteType: target.defaultNoteType,
+      posFormat: target.posFormat,
+      fieldMapping: { ...target.fieldMapping },
+      visibleFields: { ...DEFAULT_FIELD_VISIBILITY, ...target.visibleFields },
+      customFields: target.customFields.map((cf) => ({ ...cf })),
+      activeMappingPresetId: target.id,
+    }));
+    if (target.defaultNoteType) {
+      try {
+        const res = await api.getAnkiModelFields(target.defaultNoteType);
+        setModelFields(res.fields);
+      } catch {
+        setModelFields([]);
+      }
+    } else {
+      setModelFields([]);
+    }
+  };
+
+  const handleDeleteMappingPreset = (presetId: string) => {
+    updateEditingProfile((p) => ({
+      ...p,
+      mappingPresets: (p.mappingPresets ?? []).filter((preset) => preset.id !== presetId),
+      activeMappingPresetId:
+        p.activeMappingPresetId === presetId ? '' : (p.activeMappingPresetId ?? ''),
+    }));
+  };
+
   const handleSave = async () => {
     setSaving(true);
     setError(null);
@@ -716,6 +794,10 @@ export function SettingsView({
               onUpdateEditingProfile={updateEditingProfile}
               onModelChange={(m) => void handleModelChange(m)}
               onLoadAnkiMeta={() => void loadAnkiMeta()}
+              onSaveMappingPreset={handleSaveMappingPreset}
+              onUpdateActiveMappingPreset={handleUpdateActiveMappingPreset}
+              onApplyMappingPreset={(id) => void handleApplyMappingPreset(id)}
+              onDeleteMappingPreset={handleDeleteMappingPreset}
               onAddCustomField={handleAddCustomField}
               onAutoImportUnmappedFields={handleAutoImportUnmappedFields}
               onUpdateCustomField={handleUpdateCustomField}

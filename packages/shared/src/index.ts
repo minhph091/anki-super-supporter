@@ -40,6 +40,18 @@ export const DEFAULT_FIELD_VISIBILITY: FieldVisibility = {
   exampleAudio: true,
 };
 
+export interface MappingPreset {
+  id: string;
+  name: string;
+  defaultDeck: string;
+  defaultNoteType: string;
+  posFormat: PosFormat;
+  fieldMapping: FieldMapping;
+  visibleFields: FieldVisibility;
+  customFields: CustomFieldConfig[];
+  updatedAt: string;
+}
+
 export interface LanguageProfile {
   defaultDeck: string;
   defaultNoteType: string;
@@ -48,6 +60,8 @@ export interface LanguageProfile {
   fieldMapping: FieldMapping;
   visibleFields: FieldVisibility;
   customFields: CustomFieldConfig[];
+  mappingPresets?: MappingPreset[];
+  activeMappingPresetId?: string;
   ttsInstructions: string;
   ttsVoice?: string;
   geminiPrompt?: string;
@@ -1052,7 +1066,7 @@ function matchJapaneseInflection(word: string, plainExample: string): string {
     const last = w[w.length - 1];
     const stem = escapeRegExp(w.slice(0, -1));
     const endingMap: Record<string, string> = {
-      る: `(?:りました|りませんでした|りません|ります|らない|らなかった|って${politeTail}|った|れば|ろう|られる|시키는|らせる|れる|ました|ませんでした|ません|ます|なかった|ない|て${politeTail}|た|よう|たい|たかった|たくない|る)`,
+      る: `(?:りました|りませんでした|りません|ります|らない|らなかった|って${politeTail}|った|れば|ろう|られる|らせる|れる|ました|ませんでした|ません|ます|なかった|ない|て${politeTail}|た|よう|たい|たかった|たくない|る)`,
       う: `(?:いました|いませんでした|いません|います|わない|わなかった|って${politeTail}|った|えば|おう|える|わせる|いたい|う)`,
       く: `(?:きました|きませんでした|きません|きます|かない|かなかった|いて${politeTail}|いた|って${politeTail}|った|けば|こう|ける|かせる|きたい|く)`,
       ぐ: `(?:ぎました|ぎませんでした|ぎません|ぎます|がない|がなかった|いで${politeTail}|いだ|げば|ごう|げる|がせる|ぎたい|ぐ)`,
@@ -1222,7 +1236,7 @@ export function autoBoldTargetWordInExample(
     // strip the whole-sentence bold so we can bold only the target word instead.
     const outsideBold = normalized
       .replace(/<b>[\s\S]*?<\/b>/gi, '')
-      .replace(/[\s.,;:!?"'“”‘’()[\]{}…—–\-]+/g, '');
+      .replace(/[\s.,;:!?"'“”‘’()[\]{}…—–\-。、！？「」『』（）・]+/g, '');
     if (outsideBold.length > 0) {
       return normalized;
     }

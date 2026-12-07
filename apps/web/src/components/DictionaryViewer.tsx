@@ -46,6 +46,7 @@ interface DictionaryViewerProps {
   onRefresh: () => void;
   onLoadFallback: () => void;
   onSyncOxford?: () => void;
+  onChangeCambridgeMode?: (mode: CambridgeDictMode) => void;
 }
 
 const LEVEL_COLORS: Record<string, string> = {
@@ -81,6 +82,7 @@ export function DictionaryViewer({
   onRefresh,
   onLoadFallback,
   onSyncOxford,
+  onChangeCambridgeMode,
 }: DictionaryViewerProps) {
   const langDef = getLanguageDefinition(lang);
   const [activeFilter, setActiveFilter] = useState<string>('');
@@ -237,13 +239,48 @@ export function DictionaryViewer({
               <BookOpen className="h-4 w-4" />
             </div>
             <div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <h2 className="text-sm font-semibold tracking-tight">{langDef.viewerTitle}</h2>
-                <span className="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
-                  {lang === 'en' && cambridgeMode === 'learner-english'
-                    ? "EN · Learner's"
-                    : langDef.shortLabel}
-                </span>
+                {lang === 'en' && onChangeCambridgeMode ? (
+                  <div
+                    className="inline-flex items-center rounded-lg bg-white/12 p-0.5 text-[10px] font-semibold"
+                    role="group"
+                    aria-label="Chọn từ điển Cambridge"
+                  >
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => onChangeCambridgeMode('english')}
+                      title="Cambridge English Dictionary (/dictionary/english/)"
+                      className={`rounded-md px-2 py-0.5 transition disabled:opacity-60 ${
+                        cambridgeMode !== 'learner-english'
+                          ? 'bg-amber-400 text-slate-950 shadow-2xs'
+                          : 'text-blue-100 hover:bg-white/15'
+                      }`}
+                    >
+                      English
+                    </button>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => onChangeCambridgeMode('learner-english')}
+                      title="Cambridge Learner's Dictionary (/dictionary/learner-english/)"
+                      className={`rounded-md px-2 py-0.5 transition disabled:opacity-60 ${
+                        cambridgeMode === 'learner-english'
+                          ? 'bg-amber-400 text-slate-950 shadow-2xs'
+                          : 'text-blue-100 hover:bg-white/15'
+                      }`}
+                    >
+                      Learner&apos;s
+                    </button>
+                  </div>
+                ) : (
+                  <span className="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
+                    {lang === 'en' && cambridgeMode === 'learner-english'
+                      ? "EN · Learner's"
+                      : langDef.shortLabel}
+                  </span>
+                )}
               </div>
             </div>
           </div>

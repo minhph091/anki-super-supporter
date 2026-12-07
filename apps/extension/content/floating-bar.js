@@ -94,7 +94,7 @@
     // strip bold tags so Studio can cleanly auto-bold only the target vocabulary word.
     const outsideBold = text
       .replace(/<b>[\s\S]*?<\/b>/gi, '')
-      .replace(/[\s.,;:!?"'“”‘’()[\]{}…—–\-]+/g, '');
+      .replace(/[\s.,;:!?"'“”‘’()[\]{}…—–\-。、！？「」『』（）・]+/g, '');
     if (!outsideBold) {
       return plain;
     }

@@ -18,6 +18,110 @@
       Wdj: 'Weblio国語辞典',
       NetDicBody: '三省堂 大辞林',
       Jajcw: 'Wiktionary日本語',
+      Wnryj: 'Weblio日本語例文用例辞書',
+      Nchgj: '難読語・季語辞典',
+      Knjjn: '漢字辞典',
+      Ingdj: '隠語大辞典',
+      Jjabc: '時事用語のABC',
+      Jmayh: '気象庁 予報用語',
+    };
+
+    const skipClasses = new Set(['Wkpja', 'Wkpkm', 'Tssmj', 'trnsMdlBxDsc']);
+    const skipTitles = new Set(['ウィキペディア', 'ウィキペディア小見出し辞書', '短編小説作品名辞典']);
+    const noiseSelector =
+      'script, style, noscript, iframe, ins, .flex-rectangle-ads-frame, .ad-blank, .wnryjNotice, .jajcwLastMd, .ass-pick-def-btn';
+
+    const getPrevPbarTitle = (wrp) => {
+      let cur = wrp.previousElementSibling;
+      while (cur) {
+        if (cur.classList && cur.classList.contains('pbarT')) {
+          const tl = cur.querySelector('.pbarTL');
+          return cleanText((tl || cur).textContent);
+        }
+        cur = cur.previousElementSibling;
+      }
+      return '';
+    };
+
+    const collectGenericBlocks = (root) => {
+      const blocks = [];
+      let inlineBuf = '';
+      const flush = () => {
+        const t = cleanText(inlineBuf);
+        inlineBuf = '';
+        if (t) blocks.push(t);
+      };
+      root.childNodes.forEach((node) => {
+        if (node.nodeType === Node.TEXT_NODE) {
+          inlineBuf += node.nodeValue || '';
+          return;
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) return;
+        const tag = node.tagName.toLowerCase();
+        if (tag === 'br') {
+          flush();
+          return;
+        }
+        if (
+          ['a', 'span', 'b', 'strong', 'i', 'em', 'ruby', 'sub', 'sup', 'font', 'small'].includes(tag)
+        ) {
+          inlineBuf += node.textContent || '';
+          return;
+        }
+        flush();
+        if (tag === 'dl') {
+          let currentDt = '';
+          Array.from(node.children).forEach((child) => {
+            const cTag = child.tagName.toLowerCase();
+            const txt = cleanText(child.textContent);
+            if (!txt) return;
+            if (cTag === 'dt') {
+              if (currentDt) blocks.push(currentDt);
+              currentDt = txt;
+            } else if (cTag === 'dd') {
+              blocks.push(currentDt ? `${currentDt} ${txt}` : txt);
+              currentDt = '';
+            }
+          });
+          if (currentDt) blocks.push(currentDt);
+          return;
+        }
+        if (tag === 'ul' || tag === 'ol') {
+          node.querySelectorAll(':scope > li').forEach((li) => {
+            const txt = cleanText(li.textContent);
+            if (txt) blocks.push(txt);
+          });
+          return;
+        }
+        if (tag === 'table') {
+          const lis = node.querySelectorAll('li');
+          if (lis.length > 0) {
+            lis.forEach((li) => {
+              const txt = cleanText(li.textContent);
+              if (txt) blocks.push(txt);
+            });
+          } else {
+            node.querySelectorAll('tr').forEach((tr) => {
+              const txt = cleanText(tr.textContent);
+              if (txt) blocks.push(txt);
+            });
+          }
+          return;
+        }
+        if (/^h[1-6]$/.test(tag)) {
+          const heading = cleanText(node.textContent);
+          if (heading) blocks.push(`【${heading}】`);
+          return;
+        }
+        if (['p', 'div', 'section', 'article', 'blockquote'].includes(tag)) {
+          blocks.push(...collectGenericBlocks(node));
+          return;
+        }
+        const fallbackTxt = cleanText(node.textContent);
+        if (fallbackTxt) blocks.push(fallbackTxt);
+      });
+      flush();
+      return blocks;
     };
 
     const entries = [];
@@ -25,12 +129,18 @@
     let detectedWord = '';
     let counter = 0;
 
-    document.querySelectorAll('.kijiWrp .kiji').forEach((kiji) => {
+    document.querySelectorAll('.kijiWrp').forEach((wrp) => {
+      const kiji = wrp.querySelector(':scope > .kiji');
+      if (!kiji) return;
+      const pbarTitle = getPrevPbarTitle(wrp);
+      if (pbarTitle && skipTitles.has(pbarTitle)) return;
+
       kiji.querySelectorAll(':scope > h2.midashigo').forEach((h2) => {
-        const nextDiv = h2.nextElementSibling;
-        if (!nextDiv || nextDiv.tagName !== 'DIV') return;
-        const dictClass = (nextDiv.className || '').trim().split(/\s+/)[0] || '';
-        const sourceName = dictNames[dictClass];
+        const nextEl = h2.nextElementSibling;
+        if (!nextEl || nextEl.tagName === 'HR' || nextEl.tagName === 'H2') return;
+        const dictClass = (nextEl.className || '').trim().split(/\s+/)[0] || '';
+        if (skipClasses.has(dictClass)) return;
+        const sourceName = pbarTitle || dictNames[dictClass];
         if (!sourceName) return;
 
         const headword =
@@ -43,32 +153,79 @@
         let pos = '';
         const senses = [];
 
-        nextDiv.querySelectorAll('p').forEach((p, idx) => {
-          const txt = cleanText(p.textContent);
-          if (!txt) return;
-          const rMatch = txt.match(/^読み方[：:]\s*(.+)$/);
-          if (rMatch) {
-            const first = cleanReading(rMatch[1].split(/[、,／/]/)[0]);
-            if (first && !reading) reading = first;
-            return;
-          }
-          if (/^(\[補説\]|\[派生\]|\[下接句\]|\[類語\]|出典[:：]|別表記[:：])/.test(txt)) {
-            return;
-          }
-          const hinshi = p.querySelector('.hinshi');
-          if (hinshi && !pos) {
-            pos = cleanText(hinshi.textContent).replace(/^［|］$/g, '');
-            if (/^［/.test(txt)) return;
-          }
-          const defText = txt.replace(/^[１-９0-9]{1,2}\s+/, '').trim();
-          if (defText && defText.length > 1) {
-            senses.push({
-              id: `weblio_ext_${counter}_${idx}`,
-              definition: defText,
-              examples: [],
-            });
-          }
-        });
+        if (dictClass === 'Sgkdj') {
+          nextEl.querySelectorAll('p').forEach((p, idx) => {
+            const txt = cleanText(p.textContent);
+            if (!txt) return;
+            const rMatch = txt.match(/^読み方[：:]\s*(.+)$/);
+            if (rMatch) {
+              const first = cleanReading(rMatch[1].split(/[、,／/]/)[0]);
+              if (first && !reading) reading = first;
+              return;
+            }
+            if (/^(\[補説\]|\[派生\]|\[下接句\]|\[下接語\]|\[類語\]|\[用法\]|\[可能\]|出典[:：]|別表記[:：])/.test(txt)) {
+              return;
+            }
+            const hinshi = p.querySelector('.hinshi');
+            if (hinshi) {
+              const rawHinshi = cleanText(hinshi.textContent).replace(/^［|］$/g, '');
+              if (rawHinshi && !pos) pos = rawHinshi;
+              if (/^［/.test(txt) && !/^[１-９0-9]/.test(txt)) {
+                const withoutMeta = txt
+                  .replace(/［[^］]*］/g, '')
+                  .replace(/（[^）]*）/g, '')
+                  .replace(/\([^)]*\)/g, '')
+                  .replace(/《[^》]*》/g, '')
+                  .trim();
+                const isClassical =
+                  txt.includes('［文］') && withoutMeta.length <= 12 && !/[。、「⇒→]/.test(withoutMeta);
+                if (!withoutMeta || isClassical) return;
+              }
+            }
+            const defText = txt.replace(/^[１-９0-9]{1,2}\s+/, '').trim();
+            if (defText && defText.length > 1) {
+              senses.push({
+                id: `weblio_ext_${counter}_${idx}`,
+                definition: defText,
+                examples: [],
+              });
+            }
+          });
+        } else {
+          const cloned = nextEl.cloneNode(true);
+          cloned.querySelectorAll(noiseSelector).forEach((el) => el.remove());
+          const rawBlocks =
+            cloned.tagName === 'OL' || cloned.tagName === 'UL'
+              ? Array.from(cloned.querySelectorAll(':scope > li'))
+                  .map((li) => cleanText(li.textContent))
+                  .filter(Boolean)
+              : collectGenericBlocks(cloned);
+
+          let pendingHeading = '';
+          rawBlocks.forEach((txt, idx) => {
+            if (!txt || txt.length < 2) return;
+            const rMatch = txt.match(/^読み方[：:]\s*(.+)$/);
+            if (rMatch) {
+              const first = cleanReading(rMatch[1].split(/[、,／/]/)[0]);
+              if (first && !reading) reading = first;
+              return;
+            }
+            if (/^(別表記[：:]|出典[：:]|関連語[：:]|広告|PR\b)/.test(txt)) return;
+            if (/^【[^】]+】$/.test(txt)) {
+              pendingHeading = txt;
+              return;
+            }
+            const definition = pendingHeading ? `${pendingHeading} ${txt}` : txt;
+            pendingHeading = '';
+            if (!senses.some((s) => s.definition === definition)) {
+              senses.push({
+                id: `weblio_ext_${counter}_${idx}`,
+                definition,
+                examples: [],
+              });
+            }
+          });
+        }
 
         if (!reading) {
           const before = cleanText(h2.textContent).split('【')[0];
