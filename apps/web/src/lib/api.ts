@@ -5,6 +5,7 @@ import type {
   DictionaryLookupResponse,
   DownloadsFilterMode,
   DownloadsScanResponse,
+  ElevenLabsVoicesResponse,
   GeminiGenerateExamplesRequest,
   GeminiGenerateExamplesResponse,
   GeminiModelsResponse,
@@ -64,6 +65,45 @@ export const api = {
       method: 'DELETE',
     }),
 
+  saveElevenLabsApiKey: (apiKey: string) =>
+    requestJson<AppSettings>('/api/secrets/elevenlabs', {
+      method: 'PUT',
+      body: JSON.stringify({ apiKey }),
+    }),
+
+  deleteElevenLabsApiKey: () =>
+    requestJson<AppSettings>('/api/secrets/elevenlabs', {
+      method: 'DELETE',
+    }),
+
+  fetchElevenLabsVoices: (payload?: { apiKey?: string }) =>
+    requestJson<ElevenLabsVoicesResponse>('/api/elevenlabs/voices', {
+      method: 'POST',
+      body: JSON.stringify(payload ?? {}),
+    }),
+
+  previewElevenLabsVoice: async (payload: {
+    lang?: LanguageCode;
+    voiceId?: string;
+    modelId?: string;
+    speed?: number;
+    text?: string;
+    apiKey?: string;
+  }): Promise<Blob> => {
+    const res = await fetch('/api/elevenlabs/preview-voice', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(
+        (data as { error?: string }).error || `Không nghe thử được giọng ElevenLabs (${res.status})`,
+      );
+    }
+    return res.blob();
+  },
+
   fetchGeminiModels: (payload?: { apiKey?: string }) =>
     requestJson<GeminiModelsResponse>('/api/gemini/models', {
       method: 'POST',
@@ -115,8 +155,11 @@ export const api = {
 
   generateWordAudio: (payload: {
     text: string;
+    provider?: 'openai' | 'edge' | 'elevenlabs';
+    lang?: LanguageCode;
     model?: string;
     voice?: string;
+    voiceName?: string;
     speed?: number;
     instructions?: string;
   }) =>
@@ -124,6 +167,38 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  generateExampleAudio: (payload: {
+    text: string;
+    provider?: 'edge' | 'elevenlabs';
+    lang?: LanguageCode;
+    model?: string;
+    voice?: string;
+    voiceName?: string;
+    speed?: number;
+  }) =>
+    requestJson<AudioTake>('/api/audio/example', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  previewEdgeVoice: async (payload: {
+    lang?: LanguageCode;
+    voice?: string;
+    speed?: number;
+    text?: string;
+  }): Promise<Blob> => {
+    const res = await fetch('/api/audio/edge/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error((data as { error?: string }).error || `Lỗi nghe thử (${res.status})`);
+    }
+    return res.blob();
+  },
 
   deleteAudioTake: (id: string) =>
     requestJson<{ deleted: boolean }>(`/api/audio/takes/${encodeURIComponent(id)}`, {

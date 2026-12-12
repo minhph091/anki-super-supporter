@@ -10,6 +10,7 @@ import {
   type DictionaryLookupResponse,
   type DownloadedAudioFile,
   type DownloadsFilterMode,
+  type ExampleAudioSource,
   type FieldMapping,
   type LanguageCode,
   type LanguageDefinition,
@@ -31,6 +32,10 @@ export interface CardFieldLabels {
   typeAnswer: string;
   pastForms: string;
   furigana: string;
+  hanja: string;
+  wordVi: string;
+  synonyms: string;
+  antonyms: string;
   definition: string;
   exampleEn: string;
   exampleVi: string;
@@ -45,6 +50,10 @@ export interface CardVisibilityFlags {
   typeAnswer: boolean;
   pastForms: boolean;
   furigana: boolean;
+  hanja: boolean;
+  wordVi: boolean;
+  synonyms: boolean;
+  antonyms: boolean;
   definition: boolean;
   exampleEn: boolean;
   exampleVi: boolean;
@@ -86,7 +95,11 @@ interface CardComposerProps {
   existingImage: string;
   imageUploading: boolean;
   wordAudioSource: WordAudioSource;
+  exampleAudioSource: ExampleAudioSource;
   activeVoiceLabel: string;
+  activeEdgeVoiceLabel: string;
+  activeElevenVoiceLabel: string;
+  activeElevenModelId: string;
   existingWordAudio: string;
   existingExampleAudio: string;
   wordTakes: AudioTake[];
@@ -95,6 +108,10 @@ interface CardComposerProps {
   wordAudioError: string | null;
   wordModelOverride: string;
   wordSpeedOverride: number;
+  exampleTakes: AudioTake[];
+  selectedExampleTakeId: string | null;
+  exampleAudioLoading: boolean;
+  exampleAudioError: string | null;
   wordDownloadsSlot: DownloadsScannerSlot;
   exampleDownloadsSlot: DownloadsScannerSlot;
   onChangeField: <K extends Exclude<keyof CardDraftFields, 'customValues'>>(
@@ -114,6 +131,10 @@ interface CardComposerProps {
   onDeleteWordTake: (id: string) => void;
   onChangeWordModelOverride: (model: string) => void;
   onChangeWordSpeedOverride: (speed: number) => void;
+  onGenerateExampleAudio: () => void;
+  onSelectExampleTake: (id: string | null) => void;
+  onDeleteExampleTake: (id: string) => void;
+  onOpenElevenLabsWithWord: () => void;
   onOpenElevenLabsWithText: () => void;
   onOpenGeminiModal: () => void;
 }
@@ -138,7 +159,11 @@ export function CardComposer({
   existingImage,
   imageUploading,
   wordAudioSource,
+  exampleAudioSource,
   activeVoiceLabel,
+  activeEdgeVoiceLabel,
+  activeElevenVoiceLabel,
+  activeElevenModelId,
   existingWordAudio,
   existingExampleAudio,
   wordTakes,
@@ -147,6 +172,10 @@ export function CardComposer({
   wordAudioError,
   wordModelOverride,
   wordSpeedOverride,
+  exampleTakes,
+  selectedExampleTakeId,
+  exampleAudioLoading,
+  exampleAudioError,
   wordDownloadsSlot,
   exampleDownloadsSlot,
   onChangeField,
@@ -163,11 +192,24 @@ export function CardComposer({
   onDeleteWordTake,
   onChangeWordModelOverride,
   onChangeWordSpeedOverride,
+  onGenerateExampleAudio,
+  onSelectExampleTake,
+  onDeleteExampleTake,
+  onOpenElevenLabsWithWord,
   onOpenElevenLabsWithText,
   onOpenGeminiModal,
 }: CardComposerProps) {
   const readingOptions = dictData?.readings ?? [];
-  const section1ExtrasCount = Number(visibility.ipa) + Number(visibility.pos);
+  const hanjaOptions = Array.from(
+    new Set(
+      [
+        ...(dictData?.readings ?? []).map((r) => r.autoFields?.hanja || ''),
+        ...(dictData?.entries ?? []).map((e) => e.autoFields?.hanja || ''),
+      ].filter(Boolean),
+    ),
+  );
+  const section1ExtrasCount =
+    Number(visibility.ipa) + Number(visibility.pos) + Number(visibility.hanja);
 
   return (
     <div className="space-y-4 lg:col-span-7">
@@ -230,7 +272,11 @@ export function CardComposer({
         {section1ExtrasCount > 0 && (
           <div
             className={`mt-4 grid gap-4 border-t border-slate-100 pt-4 ${
-              section1ExtrasCount > 1 ? 'sm:grid-cols-2' : 'sm:grid-cols-1'
+              section1ExtrasCount >= 3
+                ? 'sm:grid-cols-3'
+                : section1ExtrasCount === 2
+                  ? 'sm:grid-cols-2'
+                  : 'sm:grid-cols-1'
             }`}
           >
             {visibility.ipa && (
@@ -309,21 +355,115 @@ export function CardComposer({
                 )}
               </div>
             )}
+
+            {visibility.hanja && (
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-1.5">
+                  <label className="text-xs font-semibold text-slate-700">
+                    {fieldLabels.hanja}
+                  </label>
+                  {hanjaOptions.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1">
+                      {hanjaOptions.slice(0, 4).map((hj) => (
+                        <button
+                          key={hj}
+                          type="button"
+                          onClick={() => onChangeField('hanja', hj)}
+                          title="Click để chọn Hán tự từ Daum"
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                            fields.hanja.trim() === hj
+                              ? 'bg-teal-600 text-white'
+                              : 'bg-teal-50 text-teal-700 hover:bg-teal-100'
+                          }`}
+                        >
+                          {hj}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <input
+                  type="text"
+                  placeholder={fieldMetaMap.get('hanja')?.placeholder || 'VD: 學校, 感謝'}
+                  value={fields.hanja}
+                  onChange={(e) => onChangeField('hanja', e.target.value)}
+                  className="w-full rounded-xl border border-slate-200/90 px-3 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 transition hover:border-slate-300 focus:border-teal-500 focus:ring-3 focus:ring-teal-500/12 focus:outline-none"
+                />
+              </div>
+            )}
           </div>
         )}
       </section>
 
-      {/* SECTION 2: Definition + Examples + Image + Extra/Custom Fields */}
+      {/* SECTION 2: Definition + Word VI (ZH) + Examples + Image + Extra/Custom Fields */}
       <section className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
         {visibility.definition && (
           <RichExampleInput
             label={fieldLabels.definition}
-            placeholder={`Nhập ${fieldLabels.definition}...`}
+            placeholder={
+              fieldMetaMap.get('definition')?.placeholder || `Nhập ${fieldLabels.definition}...`
+            }
             value={fields.definition}
             onChange={(v) => onChangeField('definition', v)}
             rows={3}
             highlighted={flashField === 'definition'}
           />
+        )}
+
+        {visibility.wordVi && (
+          <RichExampleInput
+            label={fieldLabels.wordVi}
+            placeholder={
+              fieldMetaMap.get('wordVi')?.placeholder || `Nhập ${fieldLabels.wordVi}...`
+            }
+            value={fields.wordVi}
+            onChange={(v) => onChangeField('wordVi', v)}
+            rows={2}
+            highlighted={flashField === 'wordVi'}
+          />
+        )}
+
+        {(visibility.synonyms || visibility.antonyms) && (
+          <div
+            className={`grid gap-3.5 ${
+              visibility.synonyms && visibility.antonyms ? 'md:grid-cols-2' : 'grid-cols-1'
+            }`}
+          >
+            {visibility.synonyms && (
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  {fieldLabels.synonyms}
+                </label>
+                <input
+                  type="text"
+                  placeholder={
+                    fieldMetaMap.get('synonyms')?.placeholder || `Nhập ${fieldLabels.synonyms}...`
+                  }
+                  value={fields.synonyms}
+                  onChange={(e) => onChangeField('synonyms', e.target.value)}
+                  className="w-full rounded-xl border border-slate-200/90 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition hover:border-slate-300 focus:border-amber-500 focus:ring-3 focus:ring-amber-500/12 focus:outline-none"
+                />
+              </div>
+            )}
+
+            {visibility.antonyms && (
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  {fieldLabels.antonyms}
+                </label>
+                <input
+                  type="text"
+                  placeholder={
+                    fieldMetaMap.get('antonyms')?.placeholder || `Nhập ${fieldLabels.antonyms}...`
+                  }
+                  value={fields.antonyms}
+                  onChange={(e) => onChangeField('antonyms', e.target.value)}
+                  className="w-full rounded-xl border border-slate-200/90 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition hover:border-slate-300 focus:border-rose-500 focus:ring-3 focus:ring-rose-500/12 focus:outline-none"
+                />
+              </div>
+            )}
+          </div>
         )}
 
         {(visibility.exampleEn || visibility.exampleVi) && (
@@ -580,6 +720,43 @@ export function CardComposer({
                 onRescan={wordDownloadsSlot.onRescan}
                 onSelectFile={wordDownloadsSlot.onSelectFile}
                 onDeleteFile={wordDownloadsSlot.onDeleteFile}
+                onOpenElevenLabsWithText={
+                  wordDownloadsSlot.filter === 'elevenlabs_only'
+                    ? onOpenElevenLabsWithWord
+                    : undefined
+                }
+              />
+            ) : wordAudioSource === 'elevenlabs_api' ? (
+              <AudioStudioCard
+                title={fieldLabels.wordAudio}
+                subtitle="Tạo trực tiếp qua ElevenLabs API"
+                providerBadge={`ElevenLabs ${activeElevenModelId} · ${activeElevenVoiceLabel}`}
+                accent="indigo"
+                sourceText={fields.word}
+                existingAnkiAudio={existingWordAudio}
+                takes={wordTakes}
+                selectedTakeId={selectedWordTakeId}
+                generating={wordAudioLoading}
+                error={wordAudioError}
+                onGenerate={onGenerateWordAudio}
+                onSelectTake={onSelectWordTake}
+                onDeleteTake={onDeleteWordTake}
+              />
+            ) : wordAudioSource === 'edge_tts' ? (
+              <AudioStudioCard
+                title={fieldLabels.wordAudio}
+                subtitle="Tự động tạo qua Microsoft Edge TTS"
+                providerBadge={`Edge TTS · ${activeEdgeVoiceLabel}`}
+                accent="indigo"
+                sourceText={fields.word}
+                existingAnkiAudio={existingWordAudio}
+                takes={wordTakes}
+                selectedTakeId={selectedWordTakeId}
+                generating={wordAudioLoading}
+                error={wordAudioError}
+                onGenerate={onGenerateWordAudio}
+                onSelectTake={onSelectWordTake}
+                onDeleteTake={onDeleteWordTake}
               />
             ) : (
               <AudioStudioCard
@@ -634,28 +811,61 @@ export function CardComposer({
               />
             ))}
 
-          {visibility.exampleAudio && (
-            <DownloadsAudioCard
-              title={fieldLabels.exampleAudio}
-              badgeLabel="ElevenLabs · Downloads"
-              sourceLabel={`${fieldLabels.exampleEn}:`}
-              emptySourceText={`Chưa có ${fieldLabels.exampleEn}`}
-              copyButtonLabel="Copy"
-              sourceText={cleanTextForTts(fields.exampleEn)}
-              downloadsDir={exampleDownloadsSlot.dir}
-              filterMode={exampleDownloadsSlot.filter}
-              files={exampleDownloadsSlot.files}
-              selectedFileId={exampleDownloadsSlot.selectedFileId}
-              existingAnkiAudio={existingExampleAudio}
-              loading={exampleDownloadsSlot.loading}
-              error={exampleDownloadsSlot.error}
-              onChangeFilter={exampleDownloadsSlot.onChangeFilter}
-              onRescan={exampleDownloadsSlot.onRescan}
-              onSelectFile={exampleDownloadsSlot.onSelectFile}
-              onDeleteFile={exampleDownloadsSlot.onDeleteFile}
-              onOpenElevenLabsWithText={onOpenElevenLabsWithText}
-            />
-          )}
+          {visibility.exampleAudio &&
+            (exampleAudioSource === 'elevenlabs_api' ? (
+              <AudioStudioCard
+                title={fieldLabels.exampleAudio}
+                subtitle="Tạo trực tiếp qua ElevenLabs API"
+                providerBadge={`ElevenLabs ${activeElevenModelId} · ${activeElevenVoiceLabel}`}
+                accent="emerald"
+                sourceText={cleanTextForTts(fields.exampleEn)}
+                existingAnkiAudio={existingExampleAudio}
+                takes={exampleTakes}
+                selectedTakeId={selectedExampleTakeId}
+                generating={exampleAudioLoading}
+                error={exampleAudioError}
+                onGenerate={onGenerateExampleAudio}
+                onSelectTake={onSelectExampleTake}
+                onDeleteTake={onDeleteExampleTake}
+              />
+            ) : exampleAudioSource === 'edge_tts' ? (
+              <AudioStudioCard
+                title={fieldLabels.exampleAudio}
+                subtitle="Tự động tạo qua Microsoft Edge TTS"
+                providerBadge={`Edge TTS · ${activeEdgeVoiceLabel}`}
+                accent="emerald"
+                sourceText={cleanTextForTts(fields.exampleEn)}
+                existingAnkiAudio={existingExampleAudio}
+                takes={exampleTakes}
+                selectedTakeId={selectedExampleTakeId}
+                generating={exampleAudioLoading}
+                error={exampleAudioError}
+                onGenerate={onGenerateExampleAudio}
+                onSelectTake={onSelectExampleTake}
+                onDeleteTake={onDeleteExampleTake}
+              />
+            ) : (
+              <DownloadsAudioCard
+                title={fieldLabels.exampleAudio}
+                badgeLabel="ElevenLabs · Downloads"
+                sourceLabel={`${fieldLabels.exampleEn}:`}
+                emptySourceText={`Chưa có ${fieldLabels.exampleEn}`}
+                copyButtonLabel="Copy"
+                sourceText={cleanTextForTts(fields.exampleEn)}
+                downloadsDir={exampleDownloadsSlot.dir}
+                filterMode={exampleDownloadsSlot.filter}
+                files={exampleDownloadsSlot.files}
+                selectedFileId={exampleDownloadsSlot.selectedFileId}
+                existingAnkiAudio={existingExampleAudio}
+                loading={exampleDownloadsSlot.loading}
+                error={exampleDownloadsSlot.error}
+                onChangeFilter={exampleDownloadsSlot.onChangeFilter}
+                onRescan={exampleDownloadsSlot.onRescan}
+                onSelectFile={exampleDownloadsSlot.onSelectFile}
+                onDeleteFile={exampleDownloadsSlot.onDeleteFile}
+                onOpenElevenLabsWithText={onOpenElevenLabsWithText}
+              />
+            ))}
         </div>
       )}
     </div>

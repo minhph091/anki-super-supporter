@@ -106,13 +106,52 @@ test('buildAnkiTextFields formats JA fields without EN POS conversion or slash s
   assert.equal(fieldsToWrite.Example, '朝ごはんを<b>食べる</b>。');
 });
 
+test('buildAnkiTextFields formats KO fields with Hanja and omits Pronunciation', () => {
+  const settings = makeSettings();
+  settings.languageProfiles.ko.visibleFields.hanja = true;
+
+  const payload: SaveCardPayload = {
+    lang: 'ko',
+    mode: 'create',
+    deckName: 'Korean',
+    modelName: 'KO Note',
+    values: {
+      word: '학교',
+      partOfSpeech: '명사',
+      ipa: 'ignored_for_ko',
+      typeAnswer: '학교',
+      pastForms: 'ignored_for_ko',
+      furigana: 'ignored_for_ko',
+      hanja: '學校',
+      definition: 'trường học',
+      exampleEn: '매일 **학교**에 갑니다.',
+      exampleVi: 'Mỗi ngày tôi đi học.',
+    },
+  };
+
+  const { lang, fieldsToWrite } = buildAnkiTextFields(payload, settings);
+  assert.equal(lang, 'ko');
+  assert.equal(fieldsToWrite.Word, '학교');
+  assert.equal(fieldsToWrite.Pronunciation, undefined);
+  assert.equal(fieldsToWrite.Hanja, '學校');
+  assert.equal(fieldsToWrite.Furigana, undefined);
+  assert.equal(fieldsToWrite['Past Simple and Past Participle'], undefined);
+  assert.equal(fieldsToWrite.Example, '매일 <b>학교</b>에 갑니다.');
+});
+
 test('dictionary provider registry and shared language helpers work declaratively', () => {
   assert.equal(getDictionaryProvider('en').lang, 'en');
   assert.equal(getDictionaryProvider('ja').lang, 'ja');
+  assert.equal(getDictionaryProvider('ko').lang, 'ko');
+  assert.equal(getDictionaryProvider('zh').lang, 'zh');
   assert.equal(languageHasField('en', 'pastForms'), true);
   assert.equal(languageHasField('en', 'furigana'), false);
+  assert.equal(languageHasField('en', 'hanja'), false);
   assert.equal(languageHasField('ja', 'furigana'), true);
   assert.equal(languageHasField('ja', 'pastForms'), false);
+  assert.equal(languageHasField('ko', 'hanja'), true);
+  assert.equal(languageHasField('ko', 'ipa'), false);
+  assert.equal(languageHasField('ko', 'furigana'), false);
   assert.equal(slugifyFilename("Don't Stop!!", 'word', 24), 'dont_stop');
   assert.equal(slugifyFilename('   ', 'fallback'), 'fallback');
   assert.ok(getLanguagePrimaryUrl('en', 'ice cream').includes('/dictionary/english/ice-cream'));
@@ -126,8 +165,12 @@ test('dictionary provider registry and shared language helpers work declarativel
     'https://dictionary.cambridge.org/dictionary/learner-english/resilient',
   );
   assert.ok(getLanguagePrimaryUrl('ja', '食べる').includes('weblio.jp'));
+  assert.ok(getLanguagePrimaryUrl('ko', '학교').includes('dic.daum.net'));
+  assert.ok(getLanguagePrimaryUrl('zh', '学习').includes('hanzii.net/search/word/'));
   assert.ok(getLanguageSecondaryUrl('en', 'run').includes('oxfordlearnersdictionaries.com'));
   assert.ok(getLanguageSecondaryUrl('ja', '食べる').includes('jisho.org'));
+  assert.ok(getLanguageSecondaryUrl('ko', '학교').includes('dic=vi'));
+  assert.ok(getLanguageSecondaryUrl('zh', '学习').includes('mdbg.net'));
 });
 
 test('interpolateGeminiPrompt replaces {{word}}, {{pos}}, {{definition}} and appends word if placeholder omitted', () => {

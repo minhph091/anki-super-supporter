@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { buildCambridgeUrl, type CambridgeDictMode } from '@ass/shared';
 
-export type AutoSyncSite = 'cambridge' | 'oxford';
+export type AutoSyncSite = 'cambridge' | 'oxford' | 'hanzii';
 
 interface UseDictAutoSyncOptions {
   cambridgeMode?: CambridgeDictMode;
@@ -44,6 +44,7 @@ export function useDictAutoSync({
     if (!lower) return;
     autoSyncedWordsRef.current.delete(`cambridge:${lower}`);
     autoSyncedWordsRef.current.delete(`oxford:${lower}`);
+    autoSyncedWordsRef.current.delete(`hanzii:${lower}`);
   }, []);
 
   const triggerDictAutoSync = useCallback(
@@ -60,9 +61,11 @@ export function useDictAutoSync({
       const safeUrl =
         site === 'oxford'
           ? `https://www.oxfordlearnersdictionaries.com/search/american_english/?q=${encodeURIComponent(targetWord.trim())}`
-          : isValidCambridgeUrl
-            ? targetUrl
-            : buildCambridgeUrl(targetWord, cambridgeMode);
+          : site === 'hanzii'
+            ? `https://hanzii.net/search/word/${encodeURIComponent(targetWord.trim())}?hl=vi`
+            : isValidCambridgeUrl
+              ? targetUrl
+              : buildCambridgeUrl(targetWord, cambridgeMode);
 
       const reqId = `${site}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       autoSyncRequestIdRef.current = reqId;
@@ -74,9 +77,11 @@ export function useDictAutoSync({
       setAutoSyncMessage(
         site === 'oxford'
           ? `Đang mở tab nền Oxford để lấy IPA cho "${targetWord}"...`
-          : isLearnerUrl
-            ? `Đang mở tab nền Cambridge Learner's để đồng bộ "${targetWord}"...`
-            : `Đang mở tab nền Cambridge để đồng bộ "${targetWord}"...`,
+          : site === 'hanzii'
+            ? `Đang mở tab nền Hanzii.net để lấy Pinyin & nghĩa tiếng Việt cho "${targetWord}"...`
+            : isLearnerUrl
+              ? `Đang mở tab nền Cambridge Learner's để đồng bộ "${targetWord}"...`
+              : `Đang mở tab nền Cambridge để đồng bộ "${targetWord}"...`,
       );
 
       autoSyncAckTimerRef.current = window.setTimeout(() => {
@@ -103,7 +108,12 @@ export function useDictAutoSync({
 
       window.postMessage(
         {
-          type: site === 'oxford' ? 'ASS_WEB_AUTO_SYNC_OXFORD' : 'ASS_WEB_AUTO_SYNC_CAMBRIDGE',
+          type:
+            site === 'oxford'
+              ? 'ASS_WEB_AUTO_SYNC_OXFORD'
+              : site === 'hanzii'
+                ? 'ASS_WEB_AUTO_SYNC_HANZII'
+                : 'ASS_WEB_AUTO_SYNC_CAMBRIDGE',
           requestId: reqId,
           word: targetWord,
           url: safeUrl,
@@ -164,8 +174,10 @@ export function useDictAutoSync({
         return;
       }
 
-      const site: AutoSyncSite = data.site === 'oxford' ? 'oxford' : 'cambridge';
-      const siteLabel = site === 'oxford' ? 'Oxford' : 'Cambridge';
+      const site: AutoSyncSite =
+        data.site === 'oxford' ? 'oxford' : data.site === 'hanzii' ? 'hanzii' : 'cambridge';
+      const siteLabel =
+        site === 'oxford' ? 'Oxford' : site === 'hanzii' ? 'Hanzii' : 'Cambridge';
       const wordKey = data.word ? `${site}:${data.word.trim().toLowerCase()}` : '';
       const activeUrl = autoSyncUrlRef.current;
 
@@ -211,6 +223,12 @@ export function useDictAutoSync({
       } else if (data.status === 'not_found' && data.word) {
         onNotFound?.(site, data.word);
         onNotify(`${siteLabel} không có mục từ "${data.word}".`, 'info');
+      } else if (data.status === 'timeout') {
+        if (wordKey) autoSyncedWordsRef.current.delete(wordKey);
+        onNotify(
+          `${siteLabel} phản hồi quá lâu cho "${data.word || ''}" — hãy thử bấm Làm mới hoặc Mở trang ${siteLabel} gốc.`,
+          'info',
+        );
       } else if (data.status === 'context_invalidated') {
         if (wordKey) autoSyncedWordsRef.current.delete(wordKey);
         onNotify('Extension vừa được Reload — hãy nhấn F5 tải lại trang Studio.', 'info');

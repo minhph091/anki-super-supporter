@@ -1,4 +1,4 @@
-export type LanguageCode = 'en' | 'ja';
+export type LanguageCode = 'en' | 'ja' | 'ko' | 'zh';
 
 export type PosFormat = 'full' | 'short' | 'abbr';
 
@@ -14,6 +14,10 @@ export interface FieldMapping {
   typeAnswer: string;
   pastForms: string;
   furigana: string;
+  hanja: string;
+  wordVi: string;
+  synonyms: string;
+  antonyms: string;
   definition: string;
   exampleEn: string;
   exampleVi: string;
@@ -32,6 +36,10 @@ export const DEFAULT_FIELD_VISIBILITY: FieldVisibility = {
   typeAnswer: true,
   pastForms: false,
   furigana: false,
+  hanja: false,
+  wordVi: false,
+  synonyms: false,
+  antonyms: false,
   definition: true,
   exampleEn: true,
   exampleVi: false,
@@ -121,7 +129,149 @@ export const OPENAI_BUILTIN_VOICES: OpenAIVoiceOption[] = [
 
 export type DownloadsFilterMode = 'elevenlabs_only' | 'all_audio' | 'cambridge_audio';
 
-export type WordAudioSource = 'openai_tts' | 'folder_scan';
+export type WordAudioSource = 'openai_tts' | 'folder_scan' | 'edge_tts' | 'elevenlabs_api';
+
+export type ExampleAudioSource = 'elevenlabs_downloads' | 'edge_tts' | 'elevenlabs_api';
+
+export interface ElevenLabsModelOption {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface ElevenLabsVoiceItem {
+  voiceId: string;
+  name: string;
+  category: string;
+  description?: string;
+  previewUrl?: string;
+  labels?: Record<string, string>;
+  isPersonal?: boolean;
+}
+
+export interface ElevenLabsVoicesResponse {
+  ok: boolean;
+  voices: ElevenLabsVoiceItem[];
+  models: ElevenLabsModelOption[];
+  verifiedWithApi: boolean;
+  error?: string;
+}
+
+export interface ElevenLabsApiConfig {
+  apiKey: string;
+  hasApiKey?: boolean;
+  apiKeyMasked?: string;
+  storagePath?: string;
+  modelId: string;
+  voices: Record<LanguageCode, string>;
+  voiceNames?: Record<LanguageCode, string>;
+  stability: number;
+  similarityBoost: number;
+  speed: number;
+}
+
+export const DEFAULT_ELEVENLABS_MODEL = 'eleven_v4';
+
+export const ELEVENLABS_BUILTIN_MODELS: ElevenLabsModelOption[] = [
+  {
+    id: 'eleven_v4',
+    name: 'Eleven v4',
+    description: 'Thế hệ mới nhất, biểu cảm tự nhiên, hỗ trợ 90+ ngôn ngữ (Khuyên dùng)',
+  },
+  {
+    id: 'eleven_v4_turbo',
+    name: 'Eleven v4 Turbo',
+    description: 'Phiên bản v4 tốc độ cao, độ trễ thấp',
+  },
+  {
+    id: 'eleven_v3',
+    name: 'Eleven v3',
+    description: 'Giàu cảm xúc, hỗ trợ audio tags',
+  },
+  {
+    id: 'eleven_multilingual_v2',
+    name: 'Eleven Multilingual v2',
+    description: 'Ổn định cao cho đa ngôn ngữ',
+  },
+  {
+    id: 'eleven_flash_v2_5',
+    name: 'Eleven Flash v2.5',
+    description: 'Siêu nhanh, tiết kiệm ký tự',
+  },
+];
+
+export const DEFAULT_ELEVENLABS_API_CONFIG: ElevenLabsApiConfig = {
+  apiKey: '',
+  modelId: DEFAULT_ELEVENLABS_MODEL,
+  voices: {
+    en: '',
+    ja: '',
+    ko: '',
+    zh: '',
+  },
+  voiceNames: {
+    en: '',
+    ja: '',
+    ko: '',
+    zh: '',
+  },
+  stability: 0.5,
+  similarityBoost: 0.75,
+  speed: 1.0,
+};
+
+export interface EdgeTtsVoiceOption {
+  id: string;
+  name: string;
+  gender: 'Female' | 'Male';
+  locale: string;
+}
+
+export interface EdgeTtsConfig {
+  voices: Record<LanguageCode, string>;
+  rate: number;
+  autoGenerateWord: boolean;
+  autoGenerateExample: boolean;
+}
+
+export const EDGE_TTS_VOICES_BY_LANG: Record<LanguageCode, EdgeTtsVoiceOption[]> = {
+  en: [
+    { id: 'en-US-JennyNeural', name: 'Jenny (US)', gender: 'Female', locale: 'en-US' },
+    { id: 'en-US-AriaNeural', name: 'Aria (US)', gender: 'Female', locale: 'en-US' },
+    { id: 'en-US-EmmaMultilingualNeural', name: 'Emma Multilingual (US)', gender: 'Female', locale: 'en-US' },
+    { id: 'en-US-GuyNeural', name: 'Guy (US)', gender: 'Male', locale: 'en-US' },
+    { id: 'en-GB-SoniaNeural', name: 'Sonia (UK)', gender: 'Female', locale: 'en-GB' },
+    { id: 'en-GB-RyanNeural', name: 'Ryan (UK)', gender: 'Male', locale: 'en-GB' },
+  ],
+  ja: [
+    { id: 'ja-JP-NanamiNeural', name: 'Nanami (JP)', gender: 'Female', locale: 'ja-JP' },
+    { id: 'ja-JP-KeitaNeural', name: 'Keita (JP)', gender: 'Male', locale: 'ja-JP' },
+  ],
+  ko: [
+    { id: 'ko-KR-SunHiNeural', name: 'Sun-Hi (KR)', gender: 'Female', locale: 'ko-KR' },
+    { id: 'ko-KR-InJoonNeural', name: 'In-Joon (KR)', gender: 'Male', locale: 'ko-KR' },
+    { id: 'ko-KR-HyunsuMultilingualNeural', name: 'Hyunsu Multilingual (KR)', gender: 'Male', locale: 'ko-KR' },
+  ],
+  zh: [
+    { id: 'zh-CN-XiaoxiaoNeural', name: 'Xiaoxiao (ZH-CN)', gender: 'Female', locale: 'zh-CN' },
+    { id: 'zh-CN-YunxiNeural', name: 'Yunxi (ZH-CN)', gender: 'Male', locale: 'zh-CN' },
+    { id: 'zh-CN-XiaoyiNeural', name: 'Xiaoyi (ZH-CN)', gender: 'Female', locale: 'zh-CN' },
+    { id: 'zh-CN-YunjianNeural', name: 'Yunjian (ZH-CN)', gender: 'Male', locale: 'zh-CN' },
+    { id: 'zh-TW-HsiaoChenNeural', name: 'HsiaoChen (ZH-TW)', gender: 'Female', locale: 'zh-TW' },
+  ],
+};
+
+export const DEFAULT_EDGE_TTS_CONFIG: EdgeTtsConfig = {
+  voices: {
+    en: 'en-US-JennyNeural',
+    ja: 'ja-JP-NanamiNeural',
+    ko: 'ko-KR-SunHiNeural',
+    zh: 'zh-CN-XiaoxiaoNeural',
+  },
+  rate: 1.0,
+  autoGenerateWord: true,
+  autoGenerateExample: true,
+};
 
 export interface DownloadsAudioConfig {
   downloadsDir: string;
@@ -256,8 +406,11 @@ export interface AppSettings {
   customFields: CustomFieldConfig[];
   autoClipboardImage: boolean;
   wordAudioSource: WordAudioSource;
+  exampleAudioSource: ExampleAudioSource;
   wordAudioDownloads: DownloadsAudioConfig;
   openai: OpenAITtsConfig;
+  edgeTts: EdgeTtsConfig;
+  elevenlabsApi: ElevenLabsApiConfig;
   gemini: GeminiConfig;
   elevenlabsDownloads: DownloadsAudioConfig;
 }
@@ -274,6 +427,10 @@ export const DEFAULT_EN_PROFILE: LanguageProfile = {
     typeAnswer: 'Type Answer',
     pastForms: 'Past Simple and Past Participle',
     furigana: 'Furigana',
+    hanja: 'Hanja',
+    wordVi: 'Từ vựng (Tiếng Việt)',
+    synonyms: 'Synonyms',
+    antonyms: 'Antonyms',
     definition: 'Definition',
     exampleEn: 'Example',
     exampleVi: 'ExampleVI',
@@ -300,6 +457,10 @@ export const DEFAULT_JA_PROFILE: LanguageProfile = {
     typeAnswer: 'Type Answer',
     pastForms: 'Past Simple and Past Participle',
     furigana: 'Furigana',
+    hanja: 'Hanja',
+    wordVi: 'Từ vựng (Tiếng Việt)',
+    synonyms: 'Synonyms',
+    antonyms: 'Antonyms',
     definition: 'Definition',
     exampleEn: 'Example',
     exampleVi: 'ExampleVI',
@@ -315,11 +476,73 @@ export const DEFAULT_JA_PROFILE: LanguageProfile = {
     'Tạo câu ví dụ tiếng Nhật cho từ vựng "{{word}}" kèm bản dịch tiếng Việt.',
 };
 
+export const DEFAULT_KO_PROFILE: LanguageProfile = {
+  defaultDeck: '',
+  defaultNoteType: '',
+  posFormat: 'full',
+  fieldMapping: {
+    word: 'Word',
+    partOfSpeech: 'PartOfSpeech',
+    ipa: 'Pronunciation',
+    typeAnswer: 'Type Answer',
+    pastForms: 'Past Simple and Past Participle',
+    furigana: 'Furigana',
+    hanja: 'Hanja',
+    wordVi: 'Từ vựng (Tiếng Việt)',
+    synonyms: 'Synonyms',
+    antonyms: 'Antonyms',
+    definition: 'Definition',
+    exampleEn: 'Example',
+    exampleVi: 'ExampleVI',
+    image: 'Image',
+    wordAudio: 'WordAudio',
+    exampleAudio: 'ExampleAudio',
+  },
+  visibleFields: { ...DEFAULT_FIELD_VISIBILITY, ipa: false, hanja: true },
+  customFields: [],
+  ttsInstructions:
+    'Pronounce this single Korean vocabulary word clearly and naturally in standard Seoul Korean.',
+  geminiPrompt:
+    'Tạo câu ví dụ tiếng Hàn cho từ vựng "{{word}}" kèm bản dịch tiếng Việt.',
+};
+
+export const DEFAULT_ZH_PROFILE: LanguageProfile = {
+  defaultDeck: '',
+  defaultNoteType: '',
+  posFormat: 'full',
+  fieldMapping: {
+    word: 'Word',
+    partOfSpeech: 'PartOfSpeech',
+    ipa: 'Pinyin',
+    typeAnswer: 'Type Answer',
+    pastForms: 'Past Simple and Past Participle',
+    furigana: 'Furigana',
+    hanja: 'Hanja',
+    wordVi: 'Từ vựng (Tiếng Việt)',
+    synonyms: 'Synonyms',
+    antonyms: 'Antonyms',
+    definition: 'Definition',
+    exampleEn: 'Example',
+    exampleVi: 'ExampleVI',
+    image: 'Image',
+    wordAudio: 'WordAudio',
+    exampleAudio: 'ExampleAudio',
+  },
+  visibleFields: { ...DEFAULT_FIELD_VISIBILITY, wordVi: true },
+  customFields: [],
+  ttsInstructions:
+    'Pronounce this single Mandarin Chinese vocabulary word clearly and naturally in standard Putonghua.',
+  geminiPrompt:
+    'Tạo câu ví dụ tiếng Trung (giản thể) cho từ vựng "{{word}}" kèm bản dịch tiếng Việt.',
+};
+
 export const DEFAULT_SETTINGS: AppSettings = {
   activeLanguage: 'en',
   languageProfiles: {
     en: structuredClone(DEFAULT_EN_PROFILE),
     ja: structuredClone(DEFAULT_JA_PROFILE),
+    ko: structuredClone(DEFAULT_KO_PROFILE),
+    zh: structuredClone(DEFAULT_ZH_PROFILE),
   },
   ankiConnectUrl: 'http://127.0.0.1:8765',
   defaultDeck: '',
@@ -331,6 +554,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   customFields: [],
   autoClipboardImage: true,
   wordAudioSource: 'openai_tts',
+  exampleAudioSource: 'elevenlabs_downloads',
   wordAudioDownloads: {
     downloadsDir: '',
     filterMode: 'cambridge_audio',
@@ -345,6 +569,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     instructions:
       'Pronounce this single English vocabulary word clearly, naturally, and accurately in British English.',
   },
+  edgeTts: structuredClone(DEFAULT_EDGE_TTS_CONFIG),
+  elevenlabsApi: structuredClone(DEFAULT_ELEVENLABS_API_CONFIG),
   gemini: {
     apiKey: '',
     model: DEFAULT_GEMINI_MODEL,
@@ -432,6 +658,7 @@ export interface DictionarySenseItem {
   id: string;
   level?: string;
   definition: string;
+  explanation?: string;
   examples: string[];
 }
 
@@ -454,6 +681,13 @@ export interface DictionaryEntryItem {
   sourceUrl?: string;
 }
 
+export interface DictionaryImageItem {
+  id: string;
+  url: string;
+  label?: string;
+  source?: string;
+}
+
 export interface DictionaryLookupResponse {
   lang: LanguageCode;
   word: string;
@@ -462,6 +696,9 @@ export interface DictionaryLookupResponse {
   secondaryUrl?: string;
   readings: DictionaryReadingOption[];
   entries: DictionaryEntryItem[];
+  images?: DictionaryImageItem[];
+  synonyms?: string[];
+  antonyms?: string[];
   readingError?: string;
   entryError?: string;
   oxford?: OxfordLookupResult;
@@ -473,7 +710,7 @@ export type AudioTakeKind = 'word' | 'example';
 export interface AudioTake {
   id: string;
   kind: AudioTakeKind;
-  provider: 'openai' | 'elevenlabs';
+  provider: 'openai' | 'elevenlabs' | 'edge';
   voice: string;
   model: string;
   text: string;
@@ -531,7 +768,7 @@ export interface DownloadsScanResponse {
 
 export interface DictionarySyncEvent {
   lang?: LanguageCode;
-  source: 'cambridge' | 'oxford' | 'weblio';
+  source: 'cambridge' | 'oxford' | 'weblio' | 'daum' | 'hanzii';
   word: string;
   cambridge?: CambridgeLookupResult;
   oxford?: OxfordLookupResult;
@@ -553,6 +790,10 @@ export interface SaveCardPayload {
     typeAnswer: string;
     pastForms: string;
     furigana?: string;
+    hanja?: string;
+    wordVi?: string;
+    synonyms?: string;
+    antonyms?: string;
     definition: string;
     exampleEn: string;
     exampleVi: string;
@@ -562,6 +803,7 @@ export interface SaveCardPayload {
   keepExistingImage?: boolean;
   wordAudioTakeId?: string | null;
   wordDownloadFileId?: string | null;
+  exampleAudioTakeId?: string | null;
   exampleDownloadFileId?: string | null;
   keepExistingWordAudio?: boolean;
   keepExistingExampleAudio?: boolean;
@@ -1105,8 +1347,11 @@ export function extractTypeAnswerFromExample(
   const baseWord = stripHtmlToPlainText(rawWord || '', false).trim();
   if (!baseWord || !rawExample || !rawExample.trim()) return '';
 
+  const isChinese = options?.lang === 'zh';
   const isJapanese =
-    options?.lang === 'ja' || /[\u3040-\u30ff\u4e00-\u9faf]/.test(baseWord);
+    !isChinese && (options?.lang === 'ja' || /[\u3040-\u30ff]/.test(baseWord));
+  const isKorean =
+    options?.lang === 'ko' || /[\uac00-\ud7a3]/.test(baseWord);
 
   // 1. Check explicit bold segments (<b>...</b>, <strong>...</strong>, **...**) first
   const boldMatches: string[] = [];
@@ -1119,6 +1364,20 @@ export function extractTypeAnswerFromExample(
 
   const plainExample = stripHtmlToPlainText(rawExample, false);
   if (!plainExample) return '';
+
+  if (isChinese) {
+    if (boldMatches.length > 0) {
+      const matchingBold = boldMatches.find(
+        (b) => b.includes(baseWord) || baseWord.includes(b),
+      );
+      if (matchingBold) return matchingBold;
+      if (boldMatches.length === 1 && boldMatches[0].length <= 20) {
+        return boldMatches[0];
+      }
+    }
+    if (plainExample.includes(baseWord)) return baseWord;
+    return '';
+  }
 
   if (isJapanese) {
     if (boldMatches.length > 0) {
@@ -1133,6 +1392,27 @@ export function extractTypeAnswerFromExample(
       }
     }
     return matchJapaneseInflection(baseWord, plainExample);
+  }
+
+  if (isKorean) {
+    const koStem =
+      baseWord.endsWith('다') && baseWord.length >= 2 ? baseWord.slice(0, -1) : baseWord;
+    if (boldMatches.length > 0) {
+      const matchingBold = boldMatches.find(
+        (b) => b.includes(koStem) || baseWord.includes(b),
+      );
+      if (matchingBold) return matchingBold;
+      if (boldMatches.length === 1 && boldMatches[0].length <= 24) {
+        return boldMatches[0];
+      }
+    }
+    if (plainExample.includes(baseWord)) return baseWord;
+    if (koStem && koStem.length >= 1) {
+      const koRe = new RegExp(`${escapeRegExp(koStem)}[\uac00-\ud7a3]*`);
+      const m = plainExample.match(koRe);
+      if (m?.[0]) return m[0];
+    }
+    return '';
   }
 
   // English / Latin-script matching
@@ -1248,10 +1528,13 @@ export function autoBoldTargetWordInExample(
   const matched = extractTypeAnswerFromExample(baseWord, normalized, options);
   if (!matched) return normalized;
 
-  const isJapanese =
-    options?.lang === 'ja' || /[\u3040-\u30ff\u4e00-\u9faf]/.test(baseWord);
+  const isCjkOrKorean =
+    options?.lang === 'ja' ||
+    options?.lang === 'ko' ||
+    options?.lang === 'zh' ||
+    /[\u3040-\u30ff\u4e00-\u9faf\uac00-\ud7a3]/.test(baseWord);
   const escaped = escapeRegExp(matched);
-  const pattern = isJapanese
+  const pattern = isCjkOrKorean
     ? new RegExp(escaped)
     : new RegExp(`(?<![a-zA-Z0-9’'-])${escaped}(?![a-zA-Z0-9’'-])`, 'i');
 

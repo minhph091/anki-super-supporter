@@ -18,6 +18,7 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
         });
         const meta = saveTempImage(optimized.compressedBytes, optimized.mimeType, {
           filename: replaceFilenameExtension(req.body?.filename, optimized.extension),
+          sourceUrl: req.body?.imageUrl,
         });
         return meta;
       } catch (err) {

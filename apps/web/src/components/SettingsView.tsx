@@ -12,8 +12,10 @@ import {
 } from 'lucide-react';
 import {
   createDefaultLanguageProfile,
+  DEFAULT_ELEVENLABS_MODEL,
   DEFAULT_FIELD_VISIBILITY,
   DEFAULT_GEMINI_MODEL,
+  ELEVENLABS_BUILTIN_MODELS,
   GEMINI_BUILTIN_MODELS,
   getLanguageDefinition,
   OPENAI_BUILTIN_VOICES,
@@ -21,6 +23,8 @@ import {
   type AppSettings,
   type CustomFieldConfig,
   type DownloadsScanResponse,
+  type ElevenLabsModelOption,
+  type ElevenLabsVoiceItem,
   type FieldMapping,
   type GeminiModelOption,
   type LanguageCode,
@@ -53,7 +57,9 @@ function serializeNonSecret(s: AppSettings): string {
     cambridgeMode: s.cambridgeMode,
     autoClipboardImage: s.autoClipboardImage,
     wordAudioSource: s.wordAudioSource,
+    exampleAudioSource: s.exampleAudioSource,
     wordAudioDownloads: s.wordAudioDownloads,
+    edgeTts: s.edgeTts,
     openai: {
       model: s.openai.model,
       voice: s.openai.voice,
@@ -66,6 +72,14 @@ function serializeNonSecret(s: AppSettings): string {
       exampleCount: s.gemini?.exampleCount,
       boldTargetWord: s.gemini?.boldTargetWord,
       systemInstruction: s.gemini?.systemInstruction,
+    },
+    elevenlabsApi: {
+      modelId: s.elevenlabsApi?.modelId,
+      voices: s.elevenlabsApi?.voices,
+      voiceNames: s.elevenlabsApi?.voiceNames,
+      stability: s.elevenlabsApi?.stability,
+      similarityBoost: s.elevenlabsApi?.similarityBoost,
+      speed: s.elevenlabsApi?.speed,
     },
     elevenlabsDownloads: s.elevenlabsDownloads,
   });
@@ -110,6 +124,7 @@ export function SettingsView({
   const [loadingOpenAIOptions, setLoadingOpenAIOptions] = useState(false);
   const [openaiVerified, setOpenaiVerified] = useState(false);
   const [previewingVoice, setPreviewingVoice] = useState(false);
+  const [previewingEdgeVoice, setPreviewingEdgeVoice] = useState(false);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // Gemini API Key Vault & Models state
@@ -120,6 +135,19 @@ export function SettingsView({
   const [geminiModels, setGeminiModels] = useState<GeminiModelOption[]>(GEMINI_BUILTIN_MODELS);
   const [loadingGeminiModels, setLoadingGeminiModels] = useState(false);
   const [geminiVerified, setGeminiVerified] = useState(false);
+
+  // ElevenLabs API Key Vault & Voice Library state
+  const [elevenKeyInput, setElevenKeyInput] = useState('');
+  const [showElevenKey, setShowElevenKey] = useState(false);
+  const [editingElevenKey, setEditingElevenKey] = useState(false);
+  const [savingElevenKey, setSavingElevenKey] = useState(false);
+  const [elevenVoices, setElevenVoices] = useState<ElevenLabsVoiceItem[]>([]);
+  const [elevenModels, setElevenModels] = useState<ElevenLabsModelOption[]>(
+    ELEVENLABS_BUILTIN_MODELS,
+  );
+  const [loadingElevenVoices, setLoadingElevenVoices] = useState(false);
+  const [elevenVerified, setElevenVerified] = useState(false);
+  const [previewingElevenVoice, setPreviewingElevenVoice] = useState(false);
 
   const lastSavedJsonRef = useRef<string>('');
   const autoSaveTimerRef = useRef<number | null>(null);
@@ -209,6 +237,13 @@ export function SettingsView({
   }, [settings.gemini?.hasApiKey]);
 
   useEffect(() => {
+    if (settings.elevenlabsApi?.hasApiKey) {
+      void handleLoadElevenVoices(undefined, true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.elevenlabsApi?.hasApiKey]);
+
+  useEffect(() => {
     const currentJson = serializeNonSecret(draft);
     if (!lastSavedJsonRef.current || currentJson === lastSavedJsonRef.current) {
       return;
@@ -222,6 +257,7 @@ export function SettingsView({
         ...draft,
         openai: { ...draft.openai, apiKey: '' },
         gemini: { ...draft.gemini, apiKey: '' },
+        elevenlabsApi: { ...draft.elevenlabsApi, apiKey: '' },
       };
       api
         .saveSettings(payloadToSave)
@@ -442,6 +478,100 @@ export function SettingsView({
     }
   };
 
+  const handleLoadElevenVoices = async (explicitKey?: string, silent = false) => {
+    setLoadingElevenVoices(true);
+    if (!silent) setError(null);
+    try {
+      const res = await api.fetchElevenLabsVoices({ apiKey: explicitKey });
+      if (res.voices.length > 0) setElevenVoices(res.voices);
+      if (res.models.length > 0) setElevenModels(res.models);
+      setElevenVerified(res.verifiedWithApi);
+      if (!res.ok && res.error && !silent) setError(res.error);
+      if (explicitKey?.trim() && res.verifiedWithApi) {
+        const refreshed = await api.getSettings();
+        onSettingsSaved(refreshed);
+        setElevenKeyInput('');
+        setEditingElevenKey(false);
+      }
+    } catch (err) {
+      if (!silent) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Không tải được Voice Library từ ElevenLabs.',
+        );
+      }
+    } finally {
+      setLoadingElevenVoices(false);
+    }
+  };
+
+  const handleSaveElevenKeyNow = async () => {
+    const clean = elevenKeyInput.trim();
+    if (!clean) {
+      setError('Vui lòng nhập ElevenLabs API Key trước khi lưu.');
+      return;
+    }
+    setSavingElevenKey(true);
+    setError(null);
+    try {
+      const updated = await api.saveElevenLabsApiKey(clean);
+      onSettingsSaved(updated);
+      setElevenKeyInput('');
+      setEditingElevenKey(false);
+      setSavedNotice(true);
+      window.setTimeout(() => setSavedNotice(false), 2500);
+      await handleLoadElevenVoices(undefined, false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Lưu ElevenLabs API Key thất bại.');
+    } finally {
+      setSavingElevenKey(false);
+    }
+  };
+
+  const handleDeleteElevenKey = async () => {
+    setSavingElevenKey(true);
+    setError(null);
+    try {
+      const updated = await api.deleteElevenLabsApiKey();
+      onSettingsSaved(updated);
+      setElevenVerified(false);
+      setElevenVoices([]);
+      setEditingElevenKey(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không xóa được ElevenLabs API Key.');
+    } finally {
+      setSavingElevenKey(false);
+    }
+  };
+
+  const handlePreviewElevenVoice = async (lang: LanguageCode, voiceId?: string) => {
+    setPreviewingElevenVoice(true);
+    setError(null);
+    try {
+      const cfg = draft.elevenlabsApi;
+      const blob = await api.previewElevenLabsVoice({
+        lang,
+        voiceId: voiceId || cfg?.voices?.[lang],
+        modelId: cfg?.modelId || DEFAULT_ELEVENLABS_MODEL,
+        speed: cfg?.speed ?? 1.0,
+        apiKey: elevenKeyInput.trim() || undefined,
+      });
+      const url = URL.createObjectURL(blob);
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+      }
+      const audio = new Audio(url);
+      previewAudioRef.current = audio;
+      audio.onended = () => URL.revokeObjectURL(url);
+      await audio.play();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không nghe thử được giọng ElevenLabs.');
+    } finally {
+      setPreviewingElevenVoice(false);
+    }
+  };
+
   const handlePreviewVoice = async () => {
     setPreviewingVoice(true);
     setError(null);
@@ -613,6 +743,7 @@ export function SettingsView({
         ...draft,
         openai: { ...draft.openai, apiKey: apiKeyInput.trim() },
         gemini: { ...draft.gemini, apiKey: geminiKeyInput.trim() },
+        elevenlabsApi: { ...draft.elevenlabsApi, apiKey: elevenKeyInput.trim() },
       };
       const updated = await api.saveSettings(payloadToSave);
       lastSavedJsonRef.current = serializeNonSecret(updated);
@@ -624,6 +755,10 @@ export function SettingsView({
       if (geminiKeyInput.trim()) {
         setGeminiKeyInput('');
         setEditingGeminiKey(false);
+      }
+      if (elevenKeyInput.trim()) {
+        setElevenKeyInput('');
+        setEditingElevenKey(false);
       }
       onAnkiStatusRefresh();
       setSavedNotice(true);
@@ -638,9 +773,39 @@ export function SettingsView({
   const ankiConfigured = Boolean(editingProfile.defaultDeck && editingProfile.defaultNoteType);
   const geminiConfigured = Boolean(draft.gemini?.hasApiKey);
   const wordAudioConfigured =
-    draft.wordAudioSource === 'folder_scan'
-      ? Boolean(draft.wordAudioDownloads.downloadsDir.trim())
-      : Boolean(draft.openai.hasApiKey);
+    draft.wordAudioSource === 'edge_tts'
+      ? true
+      : draft.wordAudioSource === 'elevenlabs_api'
+        ? Boolean(draft.elevenlabsApi?.hasApiKey && draft.elevenlabsApi?.voices?.[editingLang])
+        : draft.wordAudioSource === 'folder_scan'
+          ? Boolean(draft.wordAudioDownloads.downloadsDir.trim())
+          : Boolean(draft.openai.hasApiKey);
+  const exampleAudioConfigured =
+    draft.exampleAudioSource === 'elevenlabs_api'
+      ? Boolean(draft.elevenlabsApi?.hasApiKey && draft.elevenlabsApi?.voices?.[editingLang])
+      : true;
+
+  const handlePreviewEdgeVoice = async (lang: LanguageCode) => {
+    setPreviewingEdgeVoice(true);
+    setError(null);
+    try {
+      const voice = draft.edgeTts?.voices?.[lang];
+      const speed = draft.edgeTts?.rate ?? 1.0;
+      const blob = await api.previewEdgeVoice({ lang, voice, speed });
+      const url = URL.createObjectURL(blob);
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+      }
+      const audio = new Audio(url);
+      previewAudioRef.current = audio;
+      audio.onended = () => URL.revokeObjectURL(url);
+      await audio.play();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không nghe thử được giọng Edge TTS.');
+    } finally {
+      setPreviewingEdgeVoice(false);
+    }
+  };
 
   const navItems: Array<{
     id: SettingsSection;
@@ -667,18 +832,27 @@ export function SettingsView({
       id: 'openai',
       label: 'Âm thanh Từ vựng',
       desc:
-        draft.wordAudioSource === 'folder_scan'
-          ? 'Quét file từ thư mục'
-          : `OpenAI · ${draft.openai.voice || 'alloy'}`,
+        draft.wordAudioSource === 'edge_tts'
+          ? 'Microsoft Edge TTS (Tự động)'
+          : draft.wordAudioSource === 'elevenlabs_api'
+            ? `ElevenLabs ${draft.elevenlabsApi?.modelId || DEFAULT_ELEVENLABS_MODEL}`
+            : draft.wordAudioSource === 'folder_scan'
+              ? 'Quét file từ thư mục'
+              : `OpenAI · ${draft.openai.voice || 'alloy'}`,
       icon: <Volume2 className="h-4 w-4" />,
       ready: wordAudioConfigured,
     },
     {
       id: 'downloads',
-      label: 'ElevenLabs Downloads',
-      desc: 'Quét thư mục Downloads',
+      label: 'Âm thanh Câu ví dụ',
+      desc:
+        draft.exampleAudioSource === 'edge_tts'
+          ? 'Microsoft Edge TTS (Tự động)'
+          : draft.exampleAudioSource === 'elevenlabs_api'
+            ? `ElevenLabs ${draft.elevenlabsApi?.modelId || DEFAULT_ELEVENLABS_MODEL}`
+            : 'ElevenLabs Downloads',
       icon: <FolderSearch className="h-4 w-4" />,
-      ready: true,
+      ready: exampleAudioConfigured,
     },
     {
       id: 'extension',
@@ -845,6 +1019,7 @@ export function SettingsView({
               loadingOpenAIOptions={loadingOpenAIOptions}
               openaiVerified={openaiVerified}
               previewingVoice={previewingVoice}
+              previewingEdgeVoice={previewingEdgeVoice}
               wordScanCheck={wordScanCheck}
               checkingWordFolder={checkingWordFolder}
               onChangeDraft={setDraft}
@@ -858,17 +1033,62 @@ export function SettingsView({
               onSaveApiKeyNow={() => void handleSaveApiKeyNow()}
               onDeleteApiKey={() => void handleDeleteApiKey()}
               onPreviewVoice={() => void handlePreviewVoice()}
+              onPreviewEdgeVoice={(lang) => void handlePreviewEdgeVoice(lang)}
               onCheckWordDownloadsFolder={() => void handleCheckWordDownloadsFolder()}
+              elevenKeyInput={elevenKeyInput}
+              showElevenKey={showElevenKey}
+              editingElevenKey={editingElevenKey}
+              savingElevenKey={savingElevenKey}
+              elevenVoices={elevenVoices}
+              elevenModels={elevenModels}
+              loadingElevenVoices={loadingElevenVoices}
+              elevenVerified={elevenVerified}
+              previewingElevenVoice={previewingElevenVoice}
+              onChangeElevenKeyInput={setElevenKeyInput}
+              onToggleShowElevenKey={() => setShowElevenKey((v) => !v)}
+              onSetEditingElevenKey={setEditingElevenKey}
+              onSaveElevenKeyNow={() => void handleSaveElevenKeyNow()}
+              onDeleteElevenKey={() => void handleDeleteElevenKey()}
+              onLoadElevenVoices={() =>
+                void handleLoadElevenVoices(elevenKeyInput.trim() || undefined)
+              }
+              onPreviewElevenVoice={(lang, voiceId) =>
+                void handlePreviewElevenVoice(lang, voiceId)
+              }
             />
           )}
 
           {section === 'downloads' && (
             <DownloadsSettingsSection
               draft={draft}
+              editingLang={editingLang}
               scanCheck={scanCheck}
               checkingFolder={checkingFolder}
+              previewingEdgeVoice={previewingEdgeVoice}
               onChangeDraft={setDraft}
+              onChangeEditingLang={setEditingLang}
               onCheckDownloadsFolder={() => void handleCheckDownloadsFolder()}
+              onPreviewEdgeVoice={(lang) => void handlePreviewEdgeVoice(lang)}
+              elevenKeyInput={elevenKeyInput}
+              showElevenKey={showElevenKey}
+              editingElevenKey={editingElevenKey}
+              savingElevenKey={savingElevenKey}
+              elevenVoices={elevenVoices}
+              elevenModels={elevenModels}
+              loadingElevenVoices={loadingElevenVoices}
+              elevenVerified={elevenVerified}
+              previewingElevenVoice={previewingElevenVoice}
+              onChangeElevenKeyInput={setElevenKeyInput}
+              onToggleShowElevenKey={() => setShowElevenKey((v) => !v)}
+              onSetEditingElevenKey={setEditingElevenKey}
+              onSaveElevenKeyNow={() => void handleSaveElevenKeyNow()}
+              onDeleteElevenKey={() => void handleDeleteElevenKey()}
+              onLoadElevenVoices={() =>
+                void handleLoadElevenVoices(elevenKeyInput.trim() || undefined)
+              }
+              onPreviewElevenVoice={(lang, voiceId) =>
+                void handlePreviewElevenVoice(lang, voiceId)
+              }
             />
           )}
 

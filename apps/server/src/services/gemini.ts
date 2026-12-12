@@ -155,7 +155,7 @@ export function parseGeminiExamplesJson(rawText: string): GeminiExamplePair[] {
     if (!item || typeof item !== 'object') continue;
 
     const rawTarget = String(
-      item.target ?? item.en ?? item.ja ?? item.jp ?? item.sentence ?? item.example ?? '',
+      item.target ?? item.en ?? item.ja ?? item.jp ?? item.ko ?? item.kr ?? item.zh ?? item.cn ?? item.sentence ?? item.example ?? '',
     ).trim();
     const rawVi = String(
       item.vi ?? item.translation ?? item.meaning ?? item.vietnamese ?? '',

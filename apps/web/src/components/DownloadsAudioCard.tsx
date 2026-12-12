@@ -216,8 +216,12 @@ export function DownloadsAudioCard({
             <button
               type="button"
               onClick={onOpenElevenLabsWithText}
-              title="Mở ElevenLabs và tự động điền câu ví dụ vào ô nhập liệu (qua Extension)"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700"
+              title="Mở ElevenLabs và tự động điền nội dung vào ô nhập liệu (qua Extension)"
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition ${
+                isIndigo
+                  ? 'bg-indigo-600 hover:bg-indigo-700'
+                  : 'bg-emerald-600 hover:bg-emerald-700'
+              }`}
             >
               {sourceText.trim() ? 'Mở & Điền ElevenLabs' : 'Mở ElevenLabs'}
               <ExternalLink className="h-3 w-3" />

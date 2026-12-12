@@ -4,6 +4,8 @@ import {
   Check,
   CheckSquare,
   ExternalLink,
+  Image as ImageIcon,
+  Loader2,
   Plus,
   RefreshCw,
   Search,
@@ -18,6 +20,7 @@ import {
   normalizePos,
   stripIpaSlashes,
   type CambridgeDictMode,
+  type DictionaryImageItem,
   type DictionaryLookupResponse,
   type LanguageCode,
 } from '@ass/shared';
@@ -38,15 +41,22 @@ interface DictionaryViewerProps {
     definition: string,
     entryPos: string,
     guideword?: string,
+    entryAutoFields?: Record<string, string>,
+    explanation?: string,
   ) => void;
   onClearSelectedSenses: () => void;
-  onUseExample: (example: string) => void;
+  onUseExample: (example: string, exampleVi?: string) => void;
   onSelectPos: (pos: string) => void;
   onSelectReading: (reading: string, autoFields?: Record<string, string>) => void;
   onRefresh: () => void;
   onLoadFallback: () => void;
   onSyncOxford?: () => void;
   onChangeCambridgeMode?: (mode: CambridgeDictMode) => void;
+  selectedImageUrl?: string | null;
+  selectingImageUrl?: string | null;
+  onSelectImage?: (img: DictionaryImageItem) => void;
+  onUseSynonyms?: (synonyms: string[]) => void;
+  onUseAntonyms?: (antonyms: string[]) => void;
 }
 
 const LEVEL_COLORS: Record<string, string> = {
@@ -61,7 +71,57 @@ const LEVEL_COLORS: Record<string, string> = {
   N3: 'bg-blue-100 text-blue-800 ring-blue-200',
   N2: 'bg-violet-100 text-violet-800 ring-violet-200',
   N1: 'bg-rose-100 text-rose-800 ring-rose-200',
+  'HSK 1': 'bg-emerald-100 text-emerald-800 ring-emerald-200',
+  'HSK 2': 'bg-sky-100 text-sky-800 ring-sky-200',
+  'HSK 3': 'bg-blue-100 text-blue-800 ring-blue-200',
+  'HSK 4': 'bg-amber-100 text-amber-800 ring-amber-200',
+  'HSK 5': 'bg-violet-100 text-violet-800 ring-violet-200',
+  'HSK 6': 'bg-rose-100 text-rose-800 ring-rose-200',
 };
+
+function parseChineseExampleParts(raw: string): {
+  zh: string;
+  pinyin?: string;
+  vi?: string;
+} {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return { zh: '' };
+
+  if (trimmed.includes('\n')) {
+    const lines = trimmed
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length >= 3) {
+      return { zh: lines[0], pinyin: lines[1], vi: lines.slice(2).join(' ') };
+    }
+    if (lines.length === 2) {
+      const secondIsPinyin = /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/.test(lines[1]);
+      return secondIsPinyin ? { zh: lines[0], pinyin: lines[1] } : { zh: lines[0], vi: lines[1] };
+    }
+    return { zh: lines[0] ?? trimmed };
+  }
+
+  // Fallback for single-line mashed examples: "<Chinese。> <pinyin.> <Vietnamese.>"
+  const cjkMatch = trimmed.match(/^([\u4e00-\u9fff\u3000-\u303f\uff00-\uffef\d\s，。！？；：、“”‘’（）《》·\-—…]+)(.*)$/);
+  if (!cjkMatch || !cjkMatch[2]?.trim()) {
+    return { zh: trimmed };
+  }
+
+  const zh = cjkMatch[1].trim();
+  const rest = cjkMatch[2].trim();
+  // Split pinyin (lowercase + tone marks ending in punctuation) from Vietnamese translation
+  const pyViMatch = rest.match(/^([^.!?。！？]+[.!?])\s*(.+)$/);
+  if (pyViMatch) {
+    return {
+      zh,
+      pinyin: pyViMatch[1].trim(),
+      vi: pyViMatch[2].trim(),
+    };
+  }
+  const isPinyin = /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/.test(rest);
+  return isPinyin ? { zh, pinyin: rest } : { zh, vi: rest };
+}
 
 export function DictionaryViewer({
   lang,
@@ -83,6 +143,11 @@ export function DictionaryViewer({
   onLoadFallback,
   onSyncOxford,
   onChangeCambridgeMode,
+  selectedImageUrl,
+  selectingImageUrl,
+  onSelectImage,
+  onUseSynonyms,
+  onUseAntonyms,
 }: DictionaryViewerProps) {
   const langDef = getLanguageDefinition(lang);
   const [activeFilter, setActiveFilter] = useState<string>('');
@@ -106,11 +171,11 @@ export function DictionaryViewer({
     () =>
       lang === 'en'
         ? (lookup?.oxford?.entries ?? []).filter(
-            (e) =>
-              Boolean(stripIpaSlashes(e.usIpa || '')) ||
-              Boolean(stripIpaSlashes(e.ukIpa || '')) ||
-              Boolean(e.pastForms),
-          )
+          (e) =>
+            Boolean(stripIpaSlashes(e.usIpa || '')) ||
+            Boolean(stripIpaSlashes(e.ukIpa || '')) ||
+            Boolean(e.pastForms),
+        )
         : [],
     [lang, lookup?.oxford?.entries],
   );
@@ -216,8 +281,8 @@ export function DictionaryViewer({
     (lang !== 'en' && lookup?.secondaryUrl ? lookup.secondaryUrl : undefined) ||
     getLanguageSecondaryUrl(lang, word);
 
-  const handleInsertExample = (ex: string) => {
-    onUseExample(ex);
+  const handleInsertExample = (ex: string, exVi?: string) => {
+    onUseExample(ex, exVi);
     setRecentlyAddedExample(ex);
     window.setTimeout(() => {
       setRecentlyAddedExample((curr) => (curr === ex ? null : curr));
@@ -227,7 +292,11 @@ export function DictionaryViewer({
   const headerGradient =
     langDef.accentTheme === 'rose'
       ? 'from-[#3b1526] via-[#531d35] to-[#6a2544]'
-      : 'from-[#1b2750] via-[#223469] to-[#283c7a]';
+      : langDef.accentTheme === 'teal'
+        ? 'from-[#11393b] via-[#134e4a] to-[#0f5e59]'
+        : langDef.accentTheme === 'amber'
+          ? 'from-[#4a1812] via-[#6b2116] to-[#852a1b]'
+          : 'from-[#1b2750] via-[#223469] to-[#283c7a]';
 
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
@@ -252,11 +321,10 @@ export function DictionaryViewer({
                       disabled={loading}
                       onClick={() => onChangeCambridgeMode('english')}
                       title="Cambridge English Dictionary (/dictionary/english/)"
-                      className={`rounded-md px-2 py-0.5 transition disabled:opacity-60 ${
-                        cambridgeMode !== 'learner-english'
-                          ? 'bg-amber-400 text-slate-950 shadow-2xs'
-                          : 'text-blue-100 hover:bg-white/15'
-                      }`}
+                      className={`rounded-md px-2 py-0.5 transition disabled:opacity-60 ${cambridgeMode !== 'learner-english'
+                        ? 'bg-amber-400 text-slate-950 shadow-2xs'
+                        : 'text-blue-100 hover:bg-white/15'
+                        }`}
                     >
                       English
                     </button>
@@ -265,11 +333,10 @@ export function DictionaryViewer({
                       disabled={loading}
                       onClick={() => onChangeCambridgeMode('learner-english')}
                       title="Cambridge Learner's Dictionary (/dictionary/learner-english/)"
-                      className={`rounded-md px-2 py-0.5 transition disabled:opacity-60 ${
-                        cambridgeMode === 'learner-english'
-                          ? 'bg-amber-400 text-slate-950 shadow-2xs'
-                          : 'text-blue-100 hover:bg-white/15'
-                      }`}
+                      className={`rounded-md px-2 py-0.5 transition disabled:opacity-60 ${cambridgeMode === 'learner-english'
+                        ? 'bg-amber-400 text-slate-950 shadow-2xs'
+                        : 'text-blue-100 hover:bg-white/15'
+                        }`}
                     >
                       Learner&apos;s
                     </button>
@@ -392,16 +459,14 @@ export function DictionaryViewer({
                         if (opt.pos && !selectedPos) onSelectPos(opt.pos);
                       }}
                       title={`Click để chọn Oxford ${opt.label} IPA${opt.pos ? ` (${opt.pos})` : ''}`}
-                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition ${
-                        isActive
-                          ? 'border-indigo-500 bg-indigo-50 font-semibold text-indigo-800 shadow-2xs'
-                          : 'border-sky-200/90 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-700'
-                      }`}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition ${isActive
+                        ? 'border-indigo-500 bg-indigo-50 font-semibold text-indigo-800 shadow-2xs'
+                        : 'border-sky-200/90 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-700'
+                        }`}
                     >
                       <span
-                        className={`text-[10px] font-bold ${
-                          opt.label === 'UK' ? 'text-amber-700' : 'text-sky-700'
-                        }`}
+                        className={`text-[10px] font-bold ${opt.label === 'UK' ? 'text-amber-700' : 'text-sky-700'
+                          }`}
                       >
                         {opt.label}
                       </span>
@@ -576,6 +641,119 @@ export function DictionaryViewer({
                 <span>{autoSyncMessage}</span>
               </div>
             )}
+
+            {lookup?.images && lookup.images.length > 0 && onSelectImage && (
+              <section className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-3">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
+                    <ImageIcon className="h-3.5 w-3.5 text-amber-600" />
+                    Hình ảnh minh họa ({lookup.images.length})
+                  </div>
+                  <span className="text-[10px] font-medium text-amber-700/80">
+                    Click để chọn làm ảnh thẻ
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                  {lookup.images.map((img) => {
+                    const isPicked = selectedImageUrl === img.url;
+                    const isLoadingThis = selectingImageUrl === img.url;
+                    return (
+                      <button
+                        key={img.id}
+                        type="button"
+                        disabled={Boolean(selectingImageUrl)}
+                        onClick={() => onSelectImage(img)}
+                        title={img.label || 'Click để chọn ảnh minh họa này cho thẻ Anki'}
+                        className={`group relative aspect-square overflow-hidden rounded-lg border bg-white transition ${
+                          isPicked
+                            ? 'border-indigo-500 ring-2 ring-indigo-500/25'
+                            : 'border-slate-200 hover:border-amber-400 hover:shadow-xs'
+                        }`}
+                      >
+                        <img
+                          src={img.url}
+                          alt={img.label || word}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          className={`h-full w-full transition group-hover:scale-105 ${
+                            /\.svg(\?|$)/i.test(img.url) || /tranh vẽ/i.test(img.label || '')
+                              ? 'object-contain p-1.5'
+                              : 'object-cover'
+                          }`}
+                        />
+                        {isLoadingThis && (
+                          <div className="absolute inset-0 flex items-center justify-center bg-slate-900/40">
+                            <Loader2 className="h-5 w-5 animate-spin text-white" />
+                          </div>
+                        )}
+                        {isPicked && !isLoadingThis && (
+                          <span className="absolute top-1 right-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-white shadow-xs">
+                            <Check className="h-3 w-3" />
+                          </span>
+                        )}
+                        {img.label && (
+                          <span className="absolute inset-x-0 bottom-0 truncate bg-slate-900/65 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                            {img.label}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {((lookup?.synonyms && lookup.synonyms.length > 0) ||
+              (lookup?.antonyms && lookup.antonyms.length > 0)) && (
+              <section className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
+                {lookup.synonyms && lookup.synonyms.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-emerald-700">Đồng nghĩa:</span>
+                    {lookup.synonyms.map((w) => (
+                      <span
+                        key={`syn_${w}`}
+                        className="rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-xs font-medium text-emerald-900"
+                      >
+                        {w}
+                      </span>
+                    ))}
+                    {onUseSynonyms && (
+                      <button
+                        type="button"
+                        onClick={() => onUseSynonyms(lookup.synonyms!)}
+                        className="ml-auto rounded-md border border-emerald-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-50"
+                      >
+                        Điền vào trường
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {lookup.antonyms && lookup.antonyms.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-rose-700">Trái nghĩa:</span>
+                    {lookup.antonyms.map((w) => (
+                      <span
+                        key={`ant_${w}`}
+                        className="rounded-md border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-xs font-medium text-rose-900"
+                      >
+                        {w}
+                      </span>
+                    ))}
+                    {onUseAntonyms && (
+                      <button
+                        type="button"
+                        onClick={() => onUseAntonyms(lookup.antonyms!)}
+                        className="ml-auto rounded-md border border-rose-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-rose-700 hover:bg-rose-50"
+                      >
+                        Điền vào trường
+                      </button>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
+
             {visibleEntries.map((entry) => {
               const isPosMatched =
                 Boolean(normalizedSelectedPos) &&
@@ -610,19 +788,42 @@ export function DictionaryViewer({
                           {entry.pos}
                         </button>
                       )}
-                      {entry.reading && (
+                      {entry.reading && lang !== 'ko' && (
                         <button
                           type="button"
                           onClick={() => onSelectReading(entry.reading!, entry.autoFields)}
-                          title={`Click để dùng ${lang === 'ja' ? '読み方' : 'Cambridge US IPA'} này`}
-                          className={`font-ipa rounded-md border px-2 py-0.5 text-xs transition ${
-                            normalizedCurrentReading ===
+                          title={`Click để dùng ${lang === 'ja'
+                            ? '読み方'
+                            : lang === 'zh'
+                              ? 'Pinyin'
+                              : 'Cambridge US IPA'
+                            } này`}
+                          className={`font-ipa rounded-md border px-2 py-0.5 text-xs transition ${normalizedCurrentReading ===
                             (lang === 'en' ? stripIpaSlashes(entry.reading) : entry.reading.trim())
-                              ? 'border-indigo-500 bg-indigo-50 font-semibold text-indigo-800'
-                              : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-700'
-                          }`}
+                            ? 'border-indigo-500 bg-indigo-50 font-semibold text-indigo-800'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-700'
+                            }`}
                         >
-                          {lang === 'ja' ? `読み方 ${entry.reading}` : `US ${entry.reading}`}
+                          {lang === 'ja'
+                            ? `読み方 ${entry.reading}`
+                            : lang === 'zh'
+                              ? `Pinyin ${entry.reading}`
+                              : `US ${entry.reading}`}
+                        </button>
+                      )}
+                      {lang === 'ko' && entry.autoFields?.hanja && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSelectReading(
+                              entry.reading || normalizedCurrentReading,
+                              entry.autoFields,
+                            )
+                          }
+                          title="Click để chọn Hán tự (한자) này"
+                          className="rounded-md border border-teal-200 bg-teal-50/80 px-2 py-0.5 text-xs font-semibold text-teal-800 transition hover:border-teal-400 hover:bg-teal-100/70"
+                        >
+                          한자 {entry.autoFields.hanja}
                         </button>
                       )}
                       {lang === 'en' && entry.altReading && (
@@ -630,11 +831,10 @@ export function DictionaryViewer({
                           type="button"
                           onClick={() => onSelectReading(entry.altReading!, entry.autoFields)}
                           title="Click để dùng Cambridge UK IPA này"
-                          className={`font-ipa rounded-md border px-2 py-0.5 text-xs transition ${
-                            normalizedCurrentReading === stripIpaSlashes(entry.altReading)
-                              ? 'border-indigo-500 bg-indigo-50 font-semibold text-indigo-800'
-                              : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:text-indigo-700'
-                          }`}
+                          className={`font-ipa rounded-md border px-2 py-0.5 text-xs transition ${normalizedCurrentReading === stripIpaSlashes(entry.altReading)
+                            ? 'border-indigo-500 bg-indigo-50 font-semibold text-indigo-800'
+                            : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:text-indigo-700'
+                            }`}
                         >
                           UK {entry.altReading}
                         </button>
@@ -642,7 +842,14 @@ export function DictionaryViewer({
                     </div>
 
                     {entry.sourceName && lang !== 'en' && (
-                      <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200/60">
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ring-1 ${lang === 'ko'
+                          ? 'bg-teal-50 text-teal-700 ring-teal-200/60'
+                          : lang === 'zh'
+                            ? 'bg-amber-50 text-amber-800 ring-amber-200/70'
+                            : 'bg-rose-50 text-rose-700 ring-rose-200/60'
+                          }`}
+                      >
                         {entry.sourceName}
                       </span>
                     )}
@@ -673,6 +880,8 @@ export function DictionaryViewer({
                                   sense.definition,
                                   entry.pos,
                                   block.guideword,
+                                  entry.autoFields,
+                                  sense.explanation,
                                 )
                               }
                               className={`cursor-pointer rounded-xl border p-3 transition ${isSelected
@@ -703,21 +912,48 @@ export function DictionaryViewer({
                                     </p>
                                   </div>
 
+                                  {sense.explanation && (
+                                    <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                                      {sense.explanation}
+                                    </p>
+                                  )}
+
                                   {sense.examples.length > 0 && (
-                                    <ul className="mt-2 space-y-1.5 border-l-2 border-slate-200/90 pl-2.5">
+                                    <ul className="mt-2 space-y-2 border-l-2 border-slate-200/90 pl-2.5">
                                       {sense.examples.slice(0, 3).map((ex, idx) => {
-                                        const justAdded = recentlyAddedExample === ex;
+                                        const zhParts =
+                                          lang === 'zh' ? parseChineseExampleParts(ex) : null;
+                                        const insertTarget = zhParts ? zhParts.zh : ex;
+                                        const justAdded = recentlyAddedExample === insertTarget;
                                         return (
                                           <li
                                             key={idx}
-                                            className="group flex items-start justify-between gap-2 text-xs italic leading-relaxed text-slate-600"
+                                            className="group flex items-start justify-between gap-2 text-xs leading-relaxed text-slate-600"
                                           >
-                                            <span>{ex}</span>
+                                            {zhParts ? (
+                                              <div className="min-w-0 flex-1 space-y-0.5 not-italic">
+                                                <p className="text-[13px] font-semibold leading-snug text-slate-900">
+                                                  {zhParts.zh}
+                                                </p>
+                                                {zhParts.pinyin && (
+                                                  <p className="text-[11px] font-medium text-amber-700/90">
+                                                    {zhParts.pinyin}
+                                                  </p>
+                                                )}
+                                                {zhParts.vi && (
+                                                  <p className="text-[11px] italic text-slate-500">
+                                                    {zhParts.vi}
+                                                  </p>
+                                                )}
+                                              </div>
+                                            ) : (
+                                              <span className="italic">{ex}</span>
+                                            )}
                                             <button
                                               type="button"
                                               onClick={(e) => {
                                                 e.stopPropagation();
-                                                handleInsertExample(ex);
+                                                handleInsertExample(insertTarget, zhParts?.vi);
                                               }}
                                               title="Đưa câu ví dụ này vào trường Example"
                                               className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold not-italic transition ${justAdded

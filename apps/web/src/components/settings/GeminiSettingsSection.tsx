@@ -88,11 +88,22 @@ export function GeminiSettingsSection({
 
   const previewInterpolated = interpolateGeminiPrompt(currentPrompt, {
     word: editingLangDef.previewWord,
-    pos: editingLang === 'ja' ? '動詞' : 'adjective',
+    pos:
+      editingLang === 'ja'
+        ? '動詞'
+        : editingLang === 'ko'
+          ? '명사'
+          : editingLang === 'zh'
+            ? '动词'
+            : 'adjective',
     definition:
       editingLang === 'ja'
         ? '食物をかんで飲み込む'
-        : 'able to recover quickly from difficult conditions',
+        : editingLang === 'ko'
+          ? '교사가 학생에게 교육을 실시하는 기관'
+          : editingLang === 'zh'
+            ? 'học tập'
+            : 'able to recover quickly from difficult conditions',
   });
 
   return (

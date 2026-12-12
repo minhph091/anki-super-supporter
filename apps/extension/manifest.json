@@ -48,6 +48,16 @@
       "run_at": "document_idle"
     },
     {
+      "matches": ["https://dic.daum.net/*"],
+      "js": ["content/parsers/daum.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://hanzii.net/*"],
+      "js": ["content/parsers/hanzii.js"],
+      "run_at": "document_idle"
+    },
+    {
       "matches": ["https://elevenlabs.io/*"],
       "js": ["content/elevenlabs-handoff.js"],
       "run_at": "document_idle"

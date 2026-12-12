@@ -1,6 +1,8 @@
 import type { LanguageCode } from '@ass/shared';
 import { enDictionaryProvider } from './providers/en.js';
 import { jaDictionaryProvider } from './providers/ja.js';
+import { koDictionaryProvider } from './providers/ko.js';
+import { zhDictionaryProvider } from './providers/zh.js';
 import type { DictionaryProvider, UncachedLookupResponse } from './providers/types.js';
 
 export { adaptEnglishLookup, cleanCambridgeDefinitionText } from './providers/en.js';
@@ -9,6 +11,8 @@ export type { DictionaryProvider, UncachedLookupResponse } from './providers/typ
 const DICTIONARY_PROVIDERS: Record<LanguageCode, DictionaryProvider> = {
   en: enDictionaryProvider,
   ja: jaDictionaryProvider,
+  ko: koDictionaryProvider,
+  zh: zhDictionaryProvider,
 };
 
 export function getDictionaryProvider(lang: LanguageCode): DictionaryProvider {

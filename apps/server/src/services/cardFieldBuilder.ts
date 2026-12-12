@@ -47,19 +47,37 @@ export function buildAnkiTextFields(
   const cleanTypeAnswer = stripHtmlToPlainText(payload.values.typeAnswer ?? '');
   const cleanPastForms = stripHtmlToPlainText(payload.values.pastForms ?? '');
   const cleanFurigana = stripHtmlToPlainText(payload.values.furigana ?? '');
+  const cleanHanja = stripHtmlToPlainText(payload.values.hanja ?? '');
+  const cleanWordVi = sanitizeAnkiBoldText(payload.values.wordVi ?? '', true);
+  const cleanSynonyms = stripHtmlToPlainText(payload.values.synonyms ?? '');
+  const cleanAntonyms = stripHtmlToPlainText(payload.values.antonyms ?? '');
   const cleanDef = sanitizeAnkiBoldText(payload.values.definition, true);
   const cleanExampleEn = sanitizeAnkiBoldText(payload.values.exampleEn, true);
   const cleanExampleVi = sanitizeAnkiBoldText(payload.values.exampleVi, true);
 
   putField(mapping.word, cleanWord, isCreate);
   if (!isCreate || vis.partOfSpeech) putField(mapping.partOfSpeech, cleanPos, isCreate);
-  if (!isCreate || vis.ipa) putField(mapping.ipa, cleanIpa, isCreate);
+  if (languageHasField(lang, 'ipa') && (!isCreate || vis.ipa)) {
+    putField(mapping.ipa, cleanIpa, isCreate);
+  }
   if (!isCreate || vis.typeAnswer) putField(mapping.typeAnswer, cleanTypeAnswer, isCreate);
   if (languageHasField(lang, 'pastForms') && (!isCreate || vis.pastForms)) {
     putField(mapping.pastForms, cleanPastForms, isCreate);
   }
   if (languageHasField(lang, 'furigana') && (!isCreate || vis.furigana)) {
     putField(mapping.furigana, cleanFurigana, isCreate);
+  }
+  if (languageHasField(lang, 'hanja') && (!isCreate || vis.hanja)) {
+    putField(mapping.hanja, cleanHanja, isCreate);
+  }
+  if (languageHasField(lang, 'wordVi') && (!isCreate || vis.wordVi)) {
+    putField(mapping.wordVi, cleanWordVi, isCreate);
+  }
+  if (languageHasField(lang, 'synonyms') && (!isCreate || vis.synonyms)) {
+    putField(mapping.synonyms, cleanSynonyms, isCreate);
+  }
+  if (languageHasField(lang, 'antonyms') && (!isCreate || vis.antonyms)) {
+    putField(mapping.antonyms, cleanAntonyms, isCreate);
   }
   if (!isCreate || vis.definition) putField(mapping.definition, cleanDef, isCreate);
   if (!isCreate || vis.exampleEn) putField(mapping.exampleEn, cleanExampleEn, isCreate);

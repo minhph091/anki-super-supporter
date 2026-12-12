@@ -6,6 +6,8 @@ import path from 'node:path';
 import {
   buildJapaneseFurigana,
   cleanTextForTts,
+  expandKoreanPronunciation,
+  extractCleanHanja,
   formatPosForAnki,
   formatPosWithGuideword,
   normalizePos,
@@ -16,6 +18,8 @@ import {
 import { parseOxfordHtml } from './services/dictionary/oxford.js';
 import { parseCambridgeHtml } from './services/dictionary/cambridge.js';
 import { parseWeblioHtml } from './services/dictionary/weblio.js';
+import { parseDaumHtml } from './services/dictionary/daum.js';
+import { parseMdbgHtml } from './services/dictionary/hanzii.js';
 import {
   adaptEnglishLookup,
   cleanCambridgeDefinitionText,
@@ -932,4 +936,121 @@ test('compressImageAdaptive v2 strips opaque alpha, classifies graphic vs photo 
   assert.equal(resGuard.encodingMode, 'original');
   assert.equal(resGuard.extension, 'jpg');
   assert.equal(Buffer.compare(resGuard.compressedBytes, smallLowQJp), 0);
+});
+
+test('extractCleanHanja and expandKoreanPronunciation handle Daum notations cleanly', () => {
+  assert.equal(extractCleanHanja('[學校]'), '學校');
+  assert.equal(extractCleanHanja('感謝--'), '感謝');
+  assert.equal(extractCleanHanja('沙果'), '沙果');
+  assert.equal(extractCleanHanja('[computer]'), '');
+  assert.equal(extractCleanHanja(''), '');
+
+  assert.equal(expandKoreanPronunciation('학교', '[-꾜]'), '학꾜');
+  assert.equal(expandKoreanPronunciation('한국어', '[한:--]'), '한:국어');
+  assert.equal(expandKoreanPronunciation('먹다', '[-따]'), '먹따');
+  assert.equal(expandKoreanPronunciation('학교', '[學校]'), '');
+  assert.equal(expandKoreanPronunciation('도서관', '[+圖書-館]'), '');
+});
+
+test('parseDaumHtml extracts Hanja, expanded pronunciation, definitions, and examples from detail view', () => {
+  const detailHtml = `
+    <html><body>
+      <div class="detail_top">
+        <div class="clean_word">
+          <h3 class="tit_cleanword">
+            <span class="txt_cleanword">학교</span>
+            <span class="txt_hanja">[<daum:word id="h1">學</daum:word><daum:word id="h2">校</daum:word>]</span>
+          </h3>
+        </div>
+        <ul class="list_mean">
+          <li><span class="txt_mean">교사가 계속적으로 학생에게 교육을 실시하는 기관</span></li>
+        </ul>
+        <span class="txt_pronounce">[-꾜]</span>
+        <span class="txt_pronounce">[學校]</span>
+      </div>
+      <div class="box_example">
+        <span class="txt_ex">학교 담벼락에 포스터가 붙어 있다.</span>
+      </div>
+    </body></html>
+  `;
+
+  const res = parseDaumHtml(
+    detailHtml,
+    'https://dic.daum.net/word/view.do?wordid=kkw000284467',
+    '학교',
+  );
+  assert.equal(res.lang, 'ko');
+  assert.equal(res.readings.length, 1);
+  assert.equal(res.readings[0].reading, '학꾜');
+  assert.equal(res.readings[0].autoFields?.hanja, '學校');
+  assert.equal(res.entries.length, 1);
+  assert.equal(res.entries[0].headword, '학교');
+  assert.equal(res.entries[0].reading, '학꾜');
+  assert.equal(res.entries[0].autoFields?.hanja, '學校');
+  assert.equal(
+    res.entries[0].blocks[0].senses[0].definition,
+    '교사가 계속적으로 학생에게 교육을 실시하는 기관',
+  );
+  assert.equal(
+    res.entries[0].blocks[0].senses[0].examples[0],
+    '학교 담벼락에 포스터가 붙어 있다.',
+  );
+});
+
+test('parseDaumHtml prioritizes exact headword matches and extracts per-homonym Hanja on search page', () => {
+  const searchHtml = `
+    <html><body>
+      <div class="card_word">
+        <div class="search_box">
+          <div class="cleanword_type">
+            <a href="/word/view.do?wordid=1" class="txt_cleansch">사과하다<sup class="num_sup">1</sup></a>
+            <span class="sub_txt">謝過--</span>
+            <span class="txt_pronounce">[사:---]</span>
+            <ul class="list_search"><li><span class="txt_search">잘못을 인정하고 용서를 빌다</span></li></ul>
+          </div>
+        </div>
+        <div class="search_box">
+          <div class="search_type">
+            <a href="/word/view.do?wordid=2" class="txt_searchword">사과<sup class="num_sup">1</sup></a>
+            <span class="sub_txt">沙果</span>
+            <ul class="list_search"><li><span class="txt_search">사과나무의 열매</span></li></ul>
+          </div>
+          <div class="search_type">
+            <a href="/word/view.do?wordid=3" class="txt_searchword">사과<sup class="num_sup">2</sup></a>
+            <span class="sub_txt">謝過</span>
+            <span class="txt_pronounce">[사:-]</span>
+            <ul class="list_search"><li><span class="txt_search">자기의 잘못을 인정하고 용서를 빎</span></li></ul>
+          </div>
+        </div>
+      </div>
+    </body></html>
+  `;
+
+  const res = parseDaumHtml(searchHtml, 'https://dic.daum.net/search.do?q=사과&dic=kor', '사과');
+  assert.equal(res.entries.length, 2);
+  assert.equal(res.entries[0].headword, '사과1');
+  assert.equal(res.entries[0].autoFields?.hanja, '沙果');
+  assert.equal(res.entries[1].headword, '사과2');
+  assert.equal(res.entries[1].autoFields?.hanja, '謝過');
+  assert.equal(res.entries[1].reading, '사:과');
+});
+
+test('parseMdbgHtml extracts Chinese Pinyin and definitions with Hanzii primaryUrl', () => {
+  const html = `
+    <html><body>
+      <table class="wordresults">
+        <tr class="row">
+          <td class="head"><div class="hanzi">学习學習</div><div class="pinyin">xuéxí</div></td>
+          <td class="details"><div class="defs">to learn / to study</div></td>
+        </tr>
+      </table>
+    </body></html>
+  `;
+  const res = parseMdbgHtml(html, 'https://www.mdbg.net/chinese/dictionary?wdqb=学习', '学习');
+  assert.equal(res.lang, 'zh');
+  assert.ok(res.primaryUrl.includes('hanzii.net/search/word/'));
+  assert.equal(res.readings[0].reading, 'xuéxí');
+  assert.equal(res.entries[0].headword, '学习');
+  assert.equal(res.entries[0].blocks[0].senses[0].definition, 'to learn');
+  assert.equal(res.entries[0].blocks[0].senses[1].definition, 'to study');
 });

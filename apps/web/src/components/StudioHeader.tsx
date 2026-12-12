@@ -1,6 +1,5 @@
 import {
   Keyboard,
-  Layers,
   PlusCircle,
   Radio,
   Settings as SettingsIcon,
@@ -16,14 +15,13 @@ import {
   type LanguageDefinition,
 } from '@ass/shared';
 
-export type AppTab = 'create' | 'enrich' | 'settings';
+export type AppTab = 'create' | 'settings';
 
 interface StudioHeaderProps {
   tab: AppTab;
   activeLang: LanguageCode;
   activeLangDef: LanguageDefinition;
   wordAudioBadgeSummary: string;
-  enrichCount: number;
   missingOpenAIKey: boolean;
   sseConnected: boolean;
   ankiStatus: { connected: boolean; version?: number };
@@ -36,10 +34,9 @@ interface StudioHeaderProps {
 }
 
 const STUDIO_SHORTCUTS: Array<[string, string]> = [
-  ['Ctrl + Enter', 'Lưu thẻ / Cập nhật & Tiếp'],
+  ['Ctrl + Enter', 'Lưu thẻ vào Anki'],
   ['Ctrl + K', 'Focus nhanh ô Từ vựng'],
   ['Ctrl + B', 'In đậm chữ đang bôi đen'],
-  ['Alt + ← / →', 'Thẻ trước / sau (Bổ sung)'],
   ['Alt + 1 / 2', 'Extension → Example EN / VI'],
 ];
 
@@ -48,7 +45,6 @@ export function StudioHeader({
   activeLang,
   activeLangDef,
   wordAudioBadgeSummary,
-  enrichCount,
   missingOpenAIKey,
   sseConnected,
   ankiStatus,
@@ -93,7 +89,11 @@ export function StudioHeader({
                     active
                       ? def.accentTheme === 'rose'
                         ? 'bg-rose-600 text-white shadow-2xs'
-                        : 'bg-indigo-600 text-white shadow-2xs'
+                        : def.accentTheme === 'teal'
+                          ? 'bg-teal-600 text-white shadow-2xs'
+                          : def.accentTheme === 'amber'
+                            ? 'bg-amber-600 text-white shadow-2xs'
+                            : 'bg-indigo-600 text-white shadow-2xs'
                       : 'text-slate-600 hover:bg-white hover:text-slate-900'
                   }`}
                 >
@@ -116,23 +116,6 @@ export function StudioHeader({
             >
               <PlusCircle className="h-3.5 w-3.5" />
               Tạo thẻ mới
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeTab('enrich')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                tab === 'enrich'
-                  ? 'bg-white text-indigo-700 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Layers className="h-3.5 w-3.5" />
-              Bổ sung thẻ
-              {enrichCount > 0 && (
-                <span className="rounded-full bg-indigo-100 px-1.5 py-0.2 text-[10px] font-bold text-indigo-700">
-                  {enrichCount}
-                </span>
-              )}
             </button>
             <button
               type="button"

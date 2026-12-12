@@ -53,13 +53,24 @@
 
     if (
       data.type !== 'ASS_WEB_AUTO_SYNC_CAMBRIDGE' &&
-      data.type !== 'ASS_WEB_AUTO_SYNC_OXFORD'
+      data.type !== 'ASS_WEB_AUTO_SYNC_OXFORD' &&
+      data.type !== 'ASS_WEB_AUTO_SYNC_HANZII'
     ) {
       return;
     }
 
-    const site = data.type === 'ASS_WEB_AUTO_SYNC_OXFORD' ? 'oxford' : 'cambridge';
-    const runtimeType = site === 'oxford' ? 'ASS_AUTO_SYNC_OXFORD' : 'ASS_AUTO_SYNC_CAMBRIDGE';
+    const site =
+      data.type === 'ASS_WEB_AUTO_SYNC_OXFORD'
+        ? 'oxford'
+        : data.type === 'ASS_WEB_AUTO_SYNC_HANZII'
+          ? 'hanzii'
+          : 'cambridge';
+    const runtimeType =
+      site === 'oxford'
+        ? 'ASS_AUTO_SYNC_OXFORD'
+        : site === 'hanzii'
+          ? 'ASS_AUTO_SYNC_HANZII'
+          : 'ASS_AUTO_SYNC_CAMBRIDGE';
 
     try {
       chrome.runtime.sendMessage(

@@ -171,11 +171,118 @@ export async function registerDictionaryRoutes(app: FastifyInstance): Promise<vo
         secondaryUrl: payload.secondaryUrl || `https://jisho.org/search/${encodeURIComponent(word)}`,
         readings: Array.isArray(payload.readings) ? payload.readings : [],
         entries: payload.entries,
+        ...(Array.isArray(payload.images) && payload.images.length > 0
+          ? { images: payload.images }
+          : {}),
+        ...(Array.isArray(payload.synonyms) && payload.synonyms.length > 0
+          ? { synonyms: payload.synonyms }
+          : {}),
+        ...(Array.isArray(payload.antonyms) && payload.antonyms.length > 0
+          ? { antonyms: payload.antonyms }
+          : {}),
       };
 
       broadcastDictionarySync({
         lang: 'ja',
         source: 'weblio',
+        word,
+        unified,
+        receivedAt: new Date().toISOString(),
+      });
+
+      return {
+        ok: true,
+        word,
+        entriesCount: unified.entries.length,
+        deliveredToClients: getConnectedClientCount(),
+      };
+    },
+  );
+
+  app.post<{ Body: Omit<DictionaryLookupResponse, 'cached'> }>(
+    '/api/dictionary/daum/import',
+    async (req, reply) => {
+      const payload = req.body;
+      const word = payload?.word?.trim();
+      if (!word || !Array.isArray(payload.entries)) {
+        return reply.code(400).send({ error: 'Dữ liệu Daum đồng bộ không hợp lệ.' });
+      }
+
+      const unified: Omit<DictionaryLookupResponse, 'cached'> = {
+        ...payload,
+        lang: 'ko',
+        word,
+        primaryUrl:
+          payload.primaryUrl ||
+          `https://dic.daum.net/search.do?q=${encodeURIComponent(word)}&dic=kor`,
+        secondaryUrl:
+          payload.secondaryUrl ||
+          `https://dic.daum.net/search.do?q=${encodeURIComponent(word)}&dic=vi`,
+        readings: Array.isArray(payload.readings) ? payload.readings : [],
+        entries: payload.entries,
+        ...(Array.isArray(payload.images) && payload.images.length > 0
+          ? { images: payload.images }
+          : {}),
+        ...(Array.isArray(payload.synonyms) && payload.synonyms.length > 0
+          ? { synonyms: payload.synonyms }
+          : {}),
+        ...(Array.isArray(payload.antonyms) && payload.antonyms.length > 0
+          ? { antonyms: payload.antonyms }
+          : {}),
+      };
+
+      broadcastDictionarySync({
+        lang: 'ko',
+        source: 'daum',
+        word,
+        unified,
+        receivedAt: new Date().toISOString(),
+      });
+
+      return {
+        ok: true,
+        word,
+        entriesCount: unified.entries.length,
+        deliveredToClients: getConnectedClientCount(),
+      };
+    },
+  );
+
+  app.post<{ Body: Omit<DictionaryLookupResponse, 'cached'> }>(
+    '/api/dictionary/hanzii/import',
+    async (req, reply) => {
+      const payload = req.body;
+      const word = payload?.word?.trim();
+      if (!word || !Array.isArray(payload.entries)) {
+        return reply.code(400).send({ error: 'Dữ liệu Hanzii đồng bộ không hợp lệ.' });
+      }
+
+      const unified: Omit<DictionaryLookupResponse, 'cached'> = {
+        ...payload,
+        lang: 'zh',
+        word,
+        primaryUrl:
+          payload.primaryUrl ||
+          `https://hanzii.net/search/word/${encodeURIComponent(word)}?hl=vi`,
+        secondaryUrl:
+          payload.secondaryUrl ||
+          `https://www.mdbg.net/chinese/dictionary?page=worddict&wdrst=0&wdqb=${encodeURIComponent(word)}`,
+        readings: Array.isArray(payload.readings) ? payload.readings : [],
+        entries: payload.entries,
+        ...(Array.isArray(payload.images) && payload.images.length > 0
+          ? { images: payload.images }
+          : {}),
+        ...(Array.isArray(payload.synonyms) && payload.synonyms.length > 0
+          ? { synonyms: payload.synonyms }
+          : {}),
+        ...(Array.isArray(payload.antonyms) && payload.antonyms.length > 0
+          ? { antonyms: payload.antonyms }
+          : {}),
+      };
+
+      broadcastDictionarySync({
+        lang: 'zh',
+        source: 'hanzii',
         word,
         unified,
         receivedAt: new Date().toISOString(),

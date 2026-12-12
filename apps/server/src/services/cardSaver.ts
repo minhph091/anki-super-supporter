@@ -117,7 +117,19 @@ export async function saveCardToAnki(
     fieldsToWrite[mapping.wordAudio.trim()] = '';
   }
 
-  if (payload.exampleDownloadFileId && mapping.exampleAudio?.trim()) {
+  if (payload.exampleAudioTakeId && mapping.exampleAudio?.trim()) {
+    const take = getAudioTake(payload.exampleAudioTakeId);
+    if (!take) {
+      throw new CardSaveError('Bản thu âm câu ví dụ đã hết hạn, vui lòng tạo lại.', 400);
+    }
+    const buffer = fs.readFileSync(take.filePath);
+    uploadedExampleFile = await storeMediaFile(
+      settings.ankiConnectUrl,
+      take.meta.filename,
+      buffer,
+    );
+    fieldsToWrite[mapping.exampleAudio.trim()] = `[sound:${uploadedExampleFile}]`;
+  } else if (payload.exampleDownloadFileId && mapping.exampleAudio?.trim()) {
     const resolved = resolveDownloadAudioPath(
       settings.elevenlabsDownloads.downloadsDir,
       payload.exampleDownloadFileId,

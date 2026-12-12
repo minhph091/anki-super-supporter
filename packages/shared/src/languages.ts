@@ -32,7 +32,7 @@ export interface LanguageDefinition {
   stripReadingSlashes: boolean;
   normalizePos: boolean;
   viewerFilterMode: 'pos' | 'source';
-  accentTheme: 'indigo' | 'rose';
+  accentTheme: 'indigo' | 'rose' | 'teal' | 'amber';
   defaultDeckPlaceholder: string;
   readingErrorHint: string;
   fallbackToastMessage: string;
@@ -279,12 +279,260 @@ export const LANGUAGE_DEFINITIONS: Record<LanguageCode, LanguageDefinition> = {
       },
     ],
   },
+
+  ko: {
+    code: 'ko',
+    name: 'Tiếng Hàn',
+    nativeName: '한국어',
+    shortLabel: 'KR',
+    subtitle: 'Daum 사전 (국어 · 한-베)',
+    viewerTitle: 'Daum Viewer',
+    viewerLoadingHint: 'Đang lấy Hán tự & định nghĩa từ Daum (dic.daum.net)',
+    primarySourceLabel: 'Daum',
+    secondarySourceLabel: 'Daum 한-베',
+    fallbackLabel: 'Nguồn dự phòng (Daum 한-영)',
+    readingBadgeLabel: '발음',
+    supportsPosFormat: false,
+    stripReadingSlashes: false,
+    normalizePos: false,
+    viewerFilterMode: 'source',
+    accentTheme: 'teal',
+    defaultDeckPlaceholder: 'VD: Korean::Vocabulary',
+    readingErrorHint: 'Daum không trả phát âm · Mở Daum',
+    fallbackToastMessage: 'Đã tải kết quả từ nguồn dự phòng Daum 한-영.',
+    defaultTtsInstructions:
+      'Pronounce this single Korean vocabulary word clearly and naturally in standard Seoul Korean.',
+    defaultGeminiPrompt:
+      'Tạo câu ví dụ tiếng Hàn cho từ vựng "{{word}}" kèm bản dịch tiếng Việt.',
+    previewWord: '학교',
+    fields: [
+      {
+        key: 'word',
+        label: 'Từ vựng (단어)',
+        defaultAnkiField: 'Word',
+        placeholder: 'Nhập từ tiếng Hàn (VD: 학교, 사과, 먹다)...',
+        toggleable: false,
+        defaultVisible: true,
+      },
+      {
+        key: 'hanja',
+        label: 'Hán tự (한자)',
+        defaultAnkiField: 'Hanja',
+        placeholder: 'VD: 學校, 感謝',
+        hint: 'Tự động lấy Hán tự từ Daum nếu có',
+        toggleable: true,
+        defaultVisible: true,
+      },
+      {
+        key: 'partOfSpeech',
+        label: 'Từ loại (품사)',
+        defaultAnkiField: 'PartOfSpeech',
+        placeholder: '명사, 동사, 형용사...',
+        toggleable: true,
+        defaultVisible: false,
+      },
+      {
+        key: 'definition',
+        label: 'Định nghĩa (뜻)',
+        defaultAnkiField: 'Definition',
+        placeholder: 'Nhập định nghĩa hoặc tick chọn từ Daum...',
+        toggleable: true,
+        defaultVisible: true,
+      },
+      {
+        key: 'exampleEn',
+        label: 'Ví dụ Tiếng Hàn (예문)',
+        defaultAnkiField: 'Example',
+        placeholder: 'Nhập câu ví dụ tiếng Hàn...',
+        toggleable: true,
+        defaultVisible: true,
+      },
+      {
+        key: 'exampleVi',
+        label: 'Ví dụ Tiếng Việt (Example VI)',
+        defaultAnkiField: 'ExampleVI',
+        placeholder: 'Nhập bản dịch tiếng Việt...',
+        toggleable: true,
+        defaultVisible: false,
+      },
+      {
+        key: 'image',
+        label: 'Hình ảnh (Image)',
+        defaultAnkiField: 'Image',
+        placeholder: '',
+        toggleable: true,
+        defaultVisible: true,
+      },
+      {
+        key: 'typeAnswer',
+        label: 'Type Answer',
+        defaultAnkiField: 'Type Answer',
+        placeholder: 'Nhập từ tiếng Hàn cần gõ đáp án...',
+        toggleable: true,
+        defaultVisible: true,
+      },
+      {
+        key: 'wordAudio',
+        label: 'Âm thanh Từ vựng',
+        defaultAnkiField: 'WordAudio',
+        placeholder: '',
+        toggleable: true,
+        defaultVisible: true,
+      },
+      {
+        key: 'exampleAudio',
+        label: 'Âm thanh Câu ví dụ',
+        defaultAnkiField: 'ExampleAudio',
+        placeholder: '',
+        toggleable: true,
+        defaultVisible: true,
+      },
+    ],
+  },
+
+  zh: {
+    code: 'zh',
+    name: 'Tiếng Trung',
+    nativeName: '中文',
+    shortLabel: 'ZH',
+    subtitle: 'Hanzii.net (Trung - Việt)',
+    viewerTitle: 'Hanzii Viewer',
+    viewerLoadingHint: 'Đang lấy Pinyin & nghĩa tiếng Việt từ Hanzii.net',
+    primarySourceLabel: 'Hanzii',
+    secondarySourceLabel: 'MDBG',
+    fallbackLabel: 'Nguồn dự phòng (MDBG CEDICT)',
+    readingBadgeLabel: 'Pinyin',
+    supportsPosFormat: false,
+    stripReadingSlashes: false,
+    normalizePos: false,
+    viewerFilterMode: 'source',
+    accentTheme: 'amber',
+    defaultDeckPlaceholder: 'VD: Chinese::Vocabulary',
+    readingErrorHint: 'Hanzii chưa trả Pinyin · Mở Hanzii',
+    fallbackToastMessage: 'Đã tải Pinyin & nghĩa từ nguồn dự phòng MDBG (CC-CEDICT).',
+    defaultTtsInstructions:
+      'Pronounce this single Mandarin Chinese vocabulary word clearly and naturally in standard Putonghua.',
+    defaultGeminiPrompt:
+      'Tạo câu ví dụ tiếng Trung (giản thể) cho từ vựng "{{word}}" kèm bản dịch tiếng Việt.',
+    previewWord: '学习',
+    fields: [
+      {
+        key: 'word',
+        label: 'Từ vựng (中文)',
+        defaultAnkiField: 'Word',
+        placeholder: 'Nhập từ tiếng Trung (VD: 学习, 你好, 苹果)...',
+        toggleable: false,
+        defaultVisible: true,
+      },
+      {
+        key: 'ipa',
+        label: 'Phiên âm (Pinyin)',
+        defaultAnkiField: 'Pinyin',
+        placeholder: 'xué xí',
+        hint: 'Tự động tải Pinyin từ Hanzii.net',
+        toggleable: true,
+        defaultVisible: true,
+      },
+      {
+        key: 'partOfSpeech',
+        label: 'Từ loại (词性)',
+        defaultAnkiField: 'PartOfSpeech',
+        placeholder: 'Động từ, Danh từ, Tính từ...',
+        toggleable: true,
+        defaultVisible: false,
+      },
+      {
+        key: 'definition',
+        label: 'Định nghĩa (Definition)',
+        defaultAnkiField: 'Definition',
+        placeholder: 'Định nghĩa tiếng Trung (tự điền khi chọn từ Hanzii)...',
+        hint: 'Tự động điền giải thích tiếng Trung từ Hanzii',
+        toggleable: true,
+        defaultVisible: true,
+      },
+      {
+        key: 'wordVi',
+        label: 'Từ vựng (Tiếng Việt)',
+        defaultAnkiField: 'Từ vựng (Tiếng Việt)',
+        placeholder: 'Nghĩa tiếng Việt (tự điền khi chọn từ Hanzii)...',
+        hint: 'Tự động điền khi chọn nghĩa trong Hanzii Viewer',
+        toggleable: true,
+        defaultVisible: true,
+      },
+      {
+        key: 'synonyms',
+        label: 'Từ đồng nghĩa (近义词)',
+        defaultAnkiField: 'Synonyms',
+        placeholder: 'Tự động tải từ Hanzii...',
+        hint: 'Tự động điền từ đồng nghĩa / cận nghĩa từ Hanzii (ẩn mặc định)',
+        toggleable: true,
+        defaultVisible: false,
+      },
+      {
+        key: 'antonyms',
+        label: 'Từ trái nghĩa (反义词)',
+        defaultAnkiField: 'Antonyms',
+        placeholder: 'Tự động tải từ Hanzii...',
+        hint: 'Tự động điền từ trái nghĩa từ Hanzii (ẩn mặc định)',
+        toggleable: true,
+        defaultVisible: false,
+      },
+      {
+        key: 'exampleEn',
+        label: 'Ví dụ Tiếng Trung (例句)',
+        defaultAnkiField: 'Example',
+        placeholder: 'Nhập câu ví dụ tiếng Trung...',
+        toggleable: true,
+        defaultVisible: true,
+      },
+      {
+        key: 'exampleVi',
+        label: 'Ví dụ Tiếng Việt (Example VI)',
+        defaultAnkiField: 'ExampleVI',
+        placeholder: 'Nhập bản dịch tiếng Việt...',
+        toggleable: true,
+        defaultVisible: false,
+      },
+      {
+        key: 'image',
+        label: 'Hình ảnh (Image)',
+        defaultAnkiField: 'Image',
+        placeholder: '',
+        toggleable: true,
+        defaultVisible: true,
+      },
+      {
+        key: 'typeAnswer',
+        label: 'Type Answer',
+        defaultAnkiField: 'Type Answer',
+        placeholder: 'Nhập từ tiếng Trung cần gõ đáp án...',
+        toggleable: true,
+        defaultVisible: true,
+      },
+      {
+        key: 'wordAudio',
+        label: 'Âm thanh Từ vựng',
+        defaultAnkiField: 'WordAudio',
+        placeholder: '',
+        toggleable: true,
+        defaultVisible: true,
+      },
+      {
+        key: 'exampleAudio',
+        label: 'Âm thanh Câu ví dụ',
+        defaultAnkiField: 'ExampleAudio',
+        placeholder: '',
+        toggleable: true,
+        defaultVisible: true,
+      },
+    ],
+  },
 };
 
-export const SUPPORTED_LANGUAGES: LanguageCode[] = ['en', 'ja'];
+export const SUPPORTED_LANGUAGES: LanguageCode[] = ['en', 'ja', 'ko', 'zh'];
 
 export function isSupportedLanguage(value: unknown): value is LanguageCode {
-  return value === 'en' || value === 'ja';
+  return value === 'en' || value === 'ja' || value === 'ko' || value === 'zh';
 }
 
 export function getLanguageDefinition(code: LanguageCode): LanguageDefinition {
@@ -318,6 +566,12 @@ export function getLanguagePrimaryUrl(
   if (code === 'ja') {
     return `https://www.weblio.jp/content/${encodeURIComponent(clean)}`;
   }
+  if (code === 'ko') {
+    return `https://dic.daum.net/search.do?q=${encodeURIComponent(clean)}&dic=kor`;
+  }
+  if (code === 'zh') {
+    return `https://hanzii.net/search/word/${encodeURIComponent(clean)}?hl=vi`;
+  }
   return buildCambridgeUrl(clean, cambridgeMode);
 }
 
@@ -325,6 +579,12 @@ export function getLanguageSecondaryUrl(code: LanguageCode, word: string): strin
   const clean = word.trim();
   if (code === 'ja') {
     return `https://jisho.org/search/${encodeURIComponent(clean)}`;
+  }
+  if (code === 'ko') {
+    return `https://dic.daum.net/search.do?q=${encodeURIComponent(clean)}&dic=vi`;
+  }
+  if (code === 'zh') {
+    return `https://www.mdbg.net/chinese/dictionary?page=worddict&wdrst=0&wdqb=${encodeURIComponent(clean)}`;
   }
   return `https://www.oxfordlearnersdictionaries.com/search/american_english/?q=${encodeURIComponent(clean)}`;
 }
@@ -335,10 +595,14 @@ export function createDefaultLanguageProfile(code: LanguageCode): LanguageProfil
   const fieldMapping: FieldMapping = {
     word: 'Word',
     partOfSpeech: 'PartOfSpeech',
-    ipa: code === 'ja' ? 'Reading' : 'IPA',
+    ipa: code === 'ja' ? 'Reading' : code === 'ko' ? 'Pronunciation' : code === 'zh' ? 'Pinyin' : 'IPA',
     typeAnswer: 'Type Answer',
     pastForms: 'Past Simple and Past Participle',
     furigana: 'Furigana',
+    hanja: 'Hanja',
+    wordVi: 'Từ vựng (Tiếng Việt)',
+    synonyms: 'Synonyms',
+    antonyms: 'Antonyms',
     definition: 'Definition',
     exampleEn: 'Example',
     exampleVi: 'ExampleVI',
@@ -349,10 +613,14 @@ export function createDefaultLanguageProfile(code: LanguageCode): LanguageProfil
 
   const visibleFields: FieldVisibility = {
     partOfSpeech: false,
-    ipa: true,
+    ipa: code !== 'ko',
     typeAnswer: true,
     pastForms: false,
     furigana: false,
+    hanja: false,
+    wordVi: false,
+    synonyms: false,
+    antonyms: false,
     definition: true,
     exampleEn: true,
     exampleVi: false,
@@ -427,4 +695,66 @@ export function buildJapaneseFurigana(word: string, reading: string): string {
 
   if (!kanjiCore || !coreReading) return `${w}[${r}]`;
   return `${prefix}${kanjiCore}[${coreReading}]${suffix}`;
+}
+
+/**
+ * Extracts pure Hanja (CJK ideographs) from Daum Dictionary notations such as
+ * `[學校]`, `感謝--`, `沙果`, `[+圖書-館]`. Returns empty string for loanwords
+ * or pure-Korean words without Hanja (e.g. `[computer]`).
+ */
+export function extractCleanHanja(raw: string): string {
+  const text = (raw || '').trim();
+  if (!text) return '';
+  const hanjaChars = text.match(/[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]+/g);
+  if (!hanjaChars || hanjaChars.length === 0) return '';
+  return hanjaChars.join('');
+}
+
+/**
+ * Expands Daum Dictionary's abbreviated Korean pronunciation notation against the headword:
+ * e.g. `학교` + `[-꾜]` -> `학꾜`, `한국어` + `[한:--]` -> `한:국어`, `먹다` + `[-따]` -> `먹따`.
+ * Returns empty string for non-pronunciation metadata like `[學校]` or `[+圖書-館]`.
+ */
+export function expandKoreanPronunciation(headword: string, rawPron: string): string {
+  const inner = (rawPron || '')
+    .trim()
+    .replace(/^\[+|\]+$/g, '')
+    .trim();
+  if (!inner) return '';
+  // Reject morphology/etymology/conjugation notes (contain Hanja, Latin, +, _, {, <)
+  if (/[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaffA-Za-z+_{}<>]/.test(inner)) return '';
+  // Must contain at least one Hangul syllable
+  if (!/[\uac00-\ud7a3]/.test(inner)) return '';
+
+  // Handle multiple pronunciations separated by '/' or ','
+  const parts = inner
+    .split(/[/,]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  const hwSyllables = Array.from(headword.replace(/\s+/g, '').replace(/[0-9¹²³⁴⁵⁶⁷⁸⁹⁰]+$/g, ''));
+
+  const expanded = parts.map((part) => {
+    if (!part.includes('-')) return part;
+    let syllableIdx = 0;
+    let out = '';
+    for (const ch of Array.from(part)) {
+      if (ch === ':') {
+        out += ':';
+        continue;
+      }
+      if (ch === '-') {
+        out += hwSyllables[syllableIdx] ?? '-';
+        syllableIdx += 1;
+      } else {
+        out += ch;
+        if (/[\uac00-\ud7a3]/.test(ch)) {
+          syllableIdx += 1;
+        }
+      }
+    }
+    return out;
+  });
+
+  return expanded.join(' / ');
 }

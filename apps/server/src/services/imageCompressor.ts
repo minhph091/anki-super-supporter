@@ -69,6 +69,11 @@ export function detectImageExtension(buffer: Buffer, fallback = 'png'): string {
     if (buffer[0] === 0x42 && buffer[1] === 0x4d) {
       return 'bmp';
     }
+    // SVG: starts with <svg or <?xml ... <svg
+    const head = buffer.subarray(0, 256).toString('utf8').trimStart();
+    if (/^<svg[\s>]/i.test(head) || (/^<\?xml/i.test(head) && /<svg[\s>]/i.test(head))) {
+      return 'svg';
+    }
   }
   const clean = fallback.replace(/^\./, '').toLowerCase();
   return clean === 'jpeg' ? 'jpg' : clean || 'png';
@@ -80,6 +85,7 @@ export function mimeTypeFromExtension(ext: string): string {
   if (clean === 'jpg' || clean === 'jpeg') return 'image/jpeg';
   if (clean === 'gif') return 'image/gif';
   if (clean === 'bmp') return 'image/bmp';
+  if (clean === 'svg') return 'image/svg+xml';
   return 'image/png';
 }
 

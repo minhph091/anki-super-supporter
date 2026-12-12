@@ -31,6 +31,12 @@ const AUTO_SYNC_SITES = {
       'https://www.oxfordlearnersdictionaries.com/search/english/',
     ],
   },
+  hanzii: {
+    timeoutMs: 25000,
+    allowedPrefixes: [
+      'https://hanzii.net/search/word/',
+    ],
+  },
 };
 
 const TARGET_LABELS = {
@@ -136,7 +142,8 @@ async function startBackgroundDictSync({ site, word, url, requestId, studioTabId
     return { ok: false, site, status: 'disabled' };
   }
 
-  const normalizedSite = site === 'oxford' ? 'oxford' : 'cambridge';
+  const normalizedSite =
+    site === 'oxford' ? 'oxford' : site === 'hanzii' ? 'hanzii' : 'cambridge';
   const siteConfig = AUTO_SYNC_SITES[normalizedSite];
   const cleanWord = (word || '').trim();
   const safeUrl = (url || '').trim();
@@ -358,6 +365,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message?.type === 'ASS_SYNC_DAUM') {
+    postJsonToServer('/api/dictionary/daum/import', message.payload)
+      .then((res) => sendResponse({ ok: true, data: res }))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (message?.type === 'ASS_SYNC_HANZII') {
+    postJsonToServer('/api/dictionary/hanzii/import', message.payload)
+      .then((res) => sendResponse({ ok: true, data: res }))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
   if (message?.type === 'ASS_BRIDGE_PING') {
     getConfig()
       .then((cfg) => sendResponse({ ok: true, autoSyncCambridge: Boolean(cfg.autoSyncCambridge) }))
@@ -365,8 +386,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  if (message?.type === 'ASS_AUTO_SYNC_CAMBRIDGE' || message?.type === 'ASS_AUTO_SYNC_OXFORD') {
-    const site = message.type === 'ASS_AUTO_SYNC_OXFORD' ? 'oxford' : 'cambridge';
+  if (
+    message?.type === 'ASS_AUTO_SYNC_CAMBRIDGE' ||
+    message?.type === 'ASS_AUTO_SYNC_OXFORD' ||
+    message?.type === 'ASS_AUTO_SYNC_HANZII'
+  ) {
+    const site =
+      message.type === 'ASS_AUTO_SYNC_OXFORD'
+        ? 'oxford'
+        : message.type === 'ASS_AUTO_SYNC_HANZII'
+          ? 'hanzii'
+          : 'cambridge';
     startBackgroundDictSync({
       site,
       word: message.word,

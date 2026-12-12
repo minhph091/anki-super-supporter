@@ -13,6 +13,10 @@ interface CardPreviewModalProps {
   typeAnswer?: string;
   pastForms?: string;
   furigana?: string;
+  hanja?: string;
+  wordVi?: string;
+  synonyms?: string;
+  antonyms?: string;
   definition: string;
   exampleEn: string;
   exampleVi: string;
@@ -24,6 +28,10 @@ interface CardPreviewModalProps {
   typeAnswerLabel?: string;
   pastFormsLabel?: string;
   furiganaLabel?: string;
+  hanjaLabel?: string;
+  wordViLabel?: string;
+  synonymsLabel?: string;
+  antonymsLabel?: string;
   definitionLabel?: string;
   wordAudioLabel?: string;
   exampleAudioLabel?: string;
@@ -39,6 +47,10 @@ export function CardPreviewModal({
   typeAnswer = '',
   pastForms = '',
   furigana = '',
+  hanja = '',
+  wordVi = '',
+  synonyms = '',
+  antonyms = '',
   definition,
   exampleEn,
   exampleVi,
@@ -50,6 +62,10 @@ export function CardPreviewModal({
   typeAnswerLabel = 'Type Answer',
   pastFormsLabel = 'Past Simple and Past Participle',
   furiganaLabel = 'Furigana',
+  hanjaLabel = 'Hanja',
+  wordViLabel = 'Từ vựng (Tiếng Việt)',
+  synonymsLabel = 'Từ đồng nghĩa',
+  antonymsLabel = 'Từ trái nghĩa',
   definitionLabel = 'Definition',
   wordAudioLabel = 'Word Audio',
   exampleAudioLabel = 'Example Audio',
@@ -95,18 +111,16 @@ export function CardPreviewModal({
               <button
                 type="button"
                 onClick={() => setSide('front')}
-                className={`rounded-md px-2.5 py-1 transition ${
-                  side === 'front' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600'
-                }`}
+                className={`rounded-md px-2.5 py-1 transition ${side === 'front' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600'
+                  }`}
               >
                 Mặt trước
               </button>
               <button
                 type="button"
                 onClick={() => setSide('back')}
-                className={`rounded-md px-2.5 py-1 transition ${
-                  side === 'back' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600'
-                }`}
+                className={`rounded-md px-2.5 py-1 transition ${side === 'back' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600'
+                  }`}
               >
                 Đầy đủ (Mặt sau)
               </button>
@@ -195,6 +209,15 @@ export function CardPreviewModal({
                   </div>
                 )}
 
+                {hanja.trim() && (
+                  <div>
+                    <div className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                      {hanjaLabel}
+                    </div>
+                    <p className="mt-1 text-sm font-medium text-teal-800">{hanja.trim()}</p>
+                  </div>
+                )}
+
                 {definition.trim() && (
                   <div>
                     <div className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">
@@ -203,6 +226,42 @@ export function CardPreviewModal({
                     <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-slate-800">
                       {renderBoldPreview(definition)}
                     </p>
+                  </div>
+                )}
+
+                {wordVi.trim() && (
+                  <div>
+                    <div className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                      {wordViLabel}
+                    </div>
+                    <p className="mt-1 whitespace-pre-line text-sm font-medium leading-relaxed text-amber-900">
+                      {renderBoldPreview(wordVi)}
+                    </p>
+                  </div>
+                )}
+
+                {(synonyms.trim() || antonyms.trim()) && (
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    {synonyms.trim() && (
+                      <div>
+                        <div className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                          {synonymsLabel}
+                        </div>
+                        <p className="mt-0.5 text-xs font-medium text-emerald-800">
+                          {synonyms.trim()}
+                        </p>
+                      </div>
+                    )}
+                    {antonyms.trim() && (
+                      <div>
+                        <div className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                          {antonymsLabel}
+                        </div>
+                        <p className="mt-0.5 text-xs font-medium text-rose-700">
+                          {antonyms.trim()}
+                        </p>
+                      </div>
+                    )}
                   </div>
                 )}
 

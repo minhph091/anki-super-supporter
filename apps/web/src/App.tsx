@@ -5,6 +5,9 @@ import {
   buildJapaneseFurigana,
   cleanTextForTts,
   createDefaultLanguageProfile,
+  DEFAULT_EDGE_TTS_CONFIG,
+  DEFAULT_ELEVENLABS_API_CONFIG,
+  DEFAULT_ELEVENLABS_MODEL,
   DEFAULT_FIELD_VISIBILITY,
   DEFAULT_GEMINI_MODEL,
   DEFAULT_SETTINGS,
@@ -16,10 +19,10 @@ import {
   normalizePos,
   stripIpaSlashes,
   stripPosGuideword,
-  type AnkiNoteItem,
   type AppSettings,
   type AudioTake,
   type CambridgeDictMode,
+  type DictionaryImageItem,
   type DictionaryLookupResponse,
   type DictionarySyncEvent,
   type DownloadsFilterMode,
@@ -33,12 +36,10 @@ import { useToast } from './hooks/useToast';
 import { useDownloadsAudio } from './hooks/useDownloadsAudio';
 import { useDictAutoSync } from './hooks/useDictAutoSync';
 import { useSseInbox } from './hooks/useSseInbox';
-import { useEnrichQueue } from './hooks/useEnrichQueue';
-import { getNoteFieldValue, useCardDraft } from './hooks/useCardDraft';
+import { useCardDraft } from './hooks/useCardDraft';
 import { CardComposer } from './components/CardComposer';
 import { CardPreviewModal } from './components/CardPreviewModal';
 import { DictionaryViewer } from './components/DictionaryViewer';
-import { EnrichQueueBar } from './components/EnrichQueueBar';
 import { GeminiExamplesModal } from './components/GeminiExamplesModal';
 import { SettingsView, type SettingsSection } from './components/SettingsView';
 import { StudioHeader, type AppTab } from './components/StudioHeader';
@@ -73,17 +74,28 @@ export function App() {
   const [dictLoading, setDictLoading] = useState(false);
   const [fallbackLoading, setFallbackLoading] = useState(false);
   const [dictData, setDictData] = useState<DictionaryLookupResponse | null>(null);
+  const [selectingDictImageUrl, setSelectingDictImageUrl] = useState<string | null>(null);
   const [selectedSenses, setSelectedSenses] = useState<
-    Array<{ id: string; text: string; pos?: string; guideword?: string }>
+    Array<{ id: string; text: string; explanation?: string; pos?: string; guideword?: string }>
   >([]);
 
-  // OpenAI Word Audio takes state
+  // Word & Example TTS Audio takes state
   const [wordTakes, setWordTakes] = useState<AudioTake[]>([]);
   const [selectedWordTakeId, setSelectedWordTakeId] = useState<string | null>(null);
   const [wordAudioLoading, setWordAudioLoading] = useState(false);
   const [wordAudioError, setWordAudioError] = useState<string | null>(null);
   const [wordModelOverride, setWordModelOverride] = useState<string>('gpt-4o-mini-tts');
   const [wordSpeedOverride, setWordSpeedOverride] = useState(1.0);
+
+  const [exampleTakes, setExampleTakes] = useState<AudioTake[]>([]);
+  const [selectedExampleTakeId, setSelectedExampleTakeId] = useState<string | null>(null);
+  const [exampleAudioLoading, setExampleAudioLoading] = useState(false);
+  const [exampleAudioError, setExampleAudioError] = useState<string | null>(null);
+
+  const lastAutoEdgeWordKeyRef = useRef<string>('');
+  const lastAutoEdgeExampleKeyRef = useRef<string>('');
+  const autoEdgeWordSeqRef = useRef(0);
+  const autoEdgeExampleSeqRef = useRef(0);
 
   // Reusable download folder scanners
   const wordDownloads = useDownloadsAudio({
@@ -107,7 +119,7 @@ export function App() {
   } = useDictAutoSync({
     cambridgeMode: settings.cambridgeMode || 'english',
     onNotify: showToast,
-    onNotFound: useCallback((site: 'cambridge' | 'oxford', missingWord: string) => {
+    onNotFound: useCallback((site: 'cambridge' | 'oxford' | 'hanzii', missingWord: string) => {
       if (site === 'cambridge') {
         setDictData((prev) =>
           prev
@@ -148,7 +160,7 @@ export function App() {
       const lookupLang = langOverride ?? activeLang;
       const lookupLangDef = getLanguageDefinition(lookupLang);
       clearAutoSyncState();
-      if (lookupLang === 'en') resetWordSyncHistory(clean);
+      if (lookupLang === 'en' || lookupLang === 'zh') resetWordSyncHistory(clean);
       if (wordDownloads.filter === 'cambridge_audio') wordDownloads.clearSelection(true);
 
       setDictLoading(true);
@@ -168,7 +180,9 @@ export function App() {
           const formattedReading = lookupLangDef.stripReadingSlashes
             ? stripIpaSlashes(matched.reading)
             : matched.reading;
-          draft.setField('ipa', formattedReading);
+          if (languageHasField(lookupLang, 'ipa')) {
+            draft.setField('ipa', formattedReading);
+          }
           if (!draft.fields.partOfSpeech && matched.pos) {
             draft.setField('partOfSpeech', matched.pos);
           }
@@ -178,28 +192,24 @@ export function App() {
               matched.autoFields?.pastForms ||
               readingItems.find((r) => r.autoFields?.pastForms)?.autoFields?.pastForms ||
               '';
-            if (tab !== 'enrich') {
-              draft.setField('pastForms', matchedPastForms);
-            } else if (matchedPastForms) {
-              draft.setField('pastForms', (curr) => (curr.trim() ? curr : matchedPastForms));
-            }
+            draft.setField('pastForms', matchedPastForms);
           }
           if (languageHasField(lookupLang, 'furigana')) {
             const matchedFurigana =
               matched.autoFields?.furigana || buildJapaneseFurigana(clean, formattedReading);
-            if (tab !== 'enrich') {
-              draft.setField('furigana', matchedFurigana);
-            } else if (matchedFurigana) {
-              draft.setField('furigana', (curr) => (curr.trim() ? curr : matchedFurigana));
-            }
+            draft.setField('furigana', matchedFurigana);
+          }
+          if (languageHasField(lookupLang, 'hanja')) {
+            const matchedHanja =
+              matched.autoFields?.hanja || res.entries[0]?.autoFields?.hanja || '';
+            draft.setField('hanja', matchedHanja);
           }
         } else {
-          if (tab !== 'enrich') {
-            draft.setField('pastForms', '');
-            draft.setField('furigana', '');
-          }
+          draft.setField('pastForms', '');
+          draft.setField('furigana', '');
+          draft.setField('hanja', '');
           const entryWithReading = res.entries.find((e) => e.reading);
-          if (entryWithReading?.reading) {
+          if (entryWithReading?.reading && languageHasField(lookupLang, 'ipa')) {
             const val = lookupLangDef.stripReadingSlashes
               ? stripIpaSlashes(entryWithReading.reading)
               : entryWithReading.reading;
@@ -207,8 +217,12 @@ export function App() {
             if (languageHasField(lookupLang, 'furigana')) {
               const fg =
                 entryWithReading.autoFields?.furigana || buildJapaneseFurigana(clean, val);
-              if (tab !== 'enrich' || fg) draft.setField('furigana', fg);
+              draft.setField('furigana', fg);
             }
+          }
+          if (languageHasField(lookupLang, 'hanja')) {
+            const matchedHanja = res.entries[0]?.autoFields?.hanja || '';
+            draft.setField('hanja', matchedHanja);
           }
           if (!draft.fields.partOfSpeech && res.entries[0]?.pos) {
             draft.setField('partOfSpeech', res.entries[0].pos);
@@ -225,6 +239,11 @@ export function App() {
           } else if (hasNoOxfordEntries) {
             triggerDictAutoSync('oxford', clean, res.secondaryUrl || '', refresh);
           }
+        } else if (lookupLang === 'zh') {
+          const hasHanziiEntries = res.entries.some((e) => e.sourceId === 'hanzii');
+          if (!hasHanziiEntries) {
+            triggerDictAutoSync('hanzii', clean, res.primaryUrl, refresh);
+          }
         }
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Lỗi khi tra từ điển.', 'error');
@@ -238,37 +257,10 @@ export function App() {
       draft,
       resetWordSyncHistory,
       showToast,
-      tab,
       triggerDictAutoSync,
       wordDownloads,
     ],
   );
-
-  const loadNoteIntoEditor = useCallback(
-    (note: AnkiNoteItem) => {
-      const w = draft.loadFromNote(note, activeProfile, activeLangDef);
-      setWordTakes([]);
-      setSelectedWordTakeId(null);
-      wordDownloads.clearSelection(wordDownloads.filter === 'cambridge_audio');
-      exampleDownloads.clearSelection(false);
-      setWordAudioError(null);
-      setSelectedSenses([]);
-
-      if (w) {
-        void handleLookup(w);
-      } else {
-        void api.clearCambridgeAudios().catch(() => {});
-        setDictData(null);
-      }
-    },
-    [activeLangDef, activeProfile, draft, exampleDownloads, handleLookup, wordDownloads],
-  );
-
-  const enrichQueue = useEnrichQueue({
-    fieldMapping: activeProfile.fieldMapping,
-    onLoadNote: loadNoteIntoEditor,
-    onNotify: showToast,
-  });
 
   // Load settings & status on mount; clear any leftover temporary Cambridge audio & unused temp images
   useEffect(() => {
@@ -288,7 +280,6 @@ export function App() {
         wordDownloads.setDir(s.wordAudioDownloads.downloadsDir);
         exampleDownloads.setFilter(initialExampleFilter);
         exampleDownloads.setDir(s.elevenlabsDownloads.downloadsDir);
-        enrichQueue.setEnrichDeck(s.defaultDeck);
         setTargetDeck(s.defaultDeck);
         void exampleDownloads.refresh(initialExampleFilter);
         if (s.wordAudioSource === 'folder_scan') {
@@ -399,6 +390,41 @@ export function App() {
           draft.setField('partOfSpeech', (curr) => curr || synced.entries[0].pos);
         }
         showToast(`Đã đồng bộ Weblio "${synced.word}"${rd ? ` (${rd})` : ''}!`, 'success');
+      } else if (sync.source === 'daum' && sync.unified) {
+        const synced = sync.unified;
+        setDictData({ ...synced, cached: false });
+        setSelectedSenses([]);
+        const hj =
+          synced.readings.find((r) => r.autoFields?.hanja)?.autoFields?.hanja ||
+          synced.entries.find((e) => e.autoFields?.hanja)?.autoFields?.hanja ||
+          '';
+        if (hj) {
+          draft.setField('hanja', hj);
+        }
+        showToast(
+          `Đã đồng bộ Daum "${synced.word}"${hj ? ` [${hj}]` : ''}!`,
+          'success',
+        );
+      } else if (sync.source === 'hanzii' && sync.unified) {
+        const synced = sync.unified;
+        clearAutoSyncState();
+        setDictData({ ...synced, cached: false });
+        setSelectedSenses([]);
+        const py =
+          synced.readings[0]?.reading || synced.entries.find((e) => e.reading)?.reading || '';
+        if (py) {
+          draft.setField('ipa', py);
+        }
+        if (synced.synonyms && synced.synonyms.length > 0) {
+          draft.setField('synonyms', synced.synonyms.join(', '));
+        }
+        if (synced.antonyms && synced.antonyms.length > 0) {
+          draft.setField('antonyms', synced.antonyms.join(', '));
+        }
+        showToast(
+          `Đã đồng bộ Hanzii "${synced.word}"${py ? ` (${py})` : ''}!`,
+          'success',
+        );
       } else if (sync.source === 'cambridge' && sync.unified) {
         const synced = sync.unified;
         clearAutoSyncState();
@@ -515,11 +541,6 @@ export function App() {
     onWordDownloadsUpdated: wordDownloads.handleSseScan,
   });
 
-  const currentEnrichNote: AnkiNoteItem | null =
-    tab === 'enrich' && enrichQueue.enrichNotes.length > 0
-      ? (enrichQueue.enrichNotes[enrichQueue.enrichIndex] ?? null)
-      : null;
-
   const resetEditor = useCallback(
     (withUndo = false) => {
       const hadContent = draft.hasContent();
@@ -537,10 +558,15 @@ export function App() {
       clearAutoSyncState();
       setWordTakes([]);
       setSelectedWordTakeId(null);
+      setExampleTakes([]);
+      setSelectedExampleTakeId(null);
+      lastAutoEdgeWordKeyRef.current = '';
+      lastAutoEdgeExampleKeyRef.current = '';
       wordDownloads.clearSelection(wordDownloads.filter === 'cambridge_audio');
       exampleDownloads.clearSelection(false);
       void api.clearCambridgeAudios().catch(() => {});
       setWordAudioError(null);
+      setExampleAudioError(null);
 
       if (withUndo && hadContent) {
         showToast('Đã xóa trắng biểu mẫu.', 'info', {
@@ -571,8 +597,6 @@ export function App() {
         customFields: nextProfile.customFields,
       }));
       setTargetDeck(nextProfile.defaultDeck);
-      enrichQueue.setEnrichDeck(nextProfile.defaultDeck);
-      enrichQueue.setEnrichNotes([]);
       resetEditor(false);
       showToast(`Đã chuyển sang chế độ ${getLanguageDefinition(nextLang).name}.`, 'info');
       try {
@@ -582,7 +606,7 @@ export function App() {
         // ignore save error, local state already switched
       }
     },
-    [activeLang, enrichQueue, resetEditor, settings.languageProfiles, showToast],
+    [activeLang, resetEditor, settings.languageProfiles, showToast],
   );
 
   const handleChangeCambridgeMode = useCallback(
@@ -660,7 +684,6 @@ export function App() {
         },
       }));
       setTargetDeck(nextProfile.defaultDeck);
-      enrichQueue.setEnrichDeck(nextProfile.defaultDeck);
       showToast(`Đã áp dụng cấu hình mapping "${target.name}".`, 'success');
       try {
         const updated = await api.saveSettings({
@@ -674,7 +697,7 @@ export function App() {
         // ignore save error
       }
     },
-    [activeLang, activeProfile, enrichQueue, settings.languageProfiles, showToast],
+    [activeLang, activeProfile, settings.languageProfiles, showToast],
   );
 
   const handleSelectPos = (nextPos: string) => {
@@ -726,14 +749,35 @@ export function App() {
     senseText: string,
     entryPos: string,
     guideword?: string,
+    entryAutoFields?: Record<string, string>,
+    explanation?: string,
   ) => {
     const exists = selectedSenses.some((s) => s.id === senseId);
     const next = exists
       ? selectedSenses.filter((s) => s.id !== senseId)
-      : [...selectedSenses, { id: senseId, text: senseText, pos: entryPos, guideword }];
+      : [...selectedSenses, { id: senseId, text: senseText, explanation, pos: entryPos, guideword }];
 
     setSelectedSenses(next);
-    draft.setField('definition', next.map((s) => s.text).join('\n'));
+
+    if (activeLang === 'zh' && languageHasField(activeLang, 'wordVi')) {
+      const isHanziiViSense = (id: string) =>
+        id.startsWith('hanzii_ext_') && !id.startsWith('hanzii_ext_zh_');
+      const viLines = next
+        .filter((s) => isHanziiViSense(s.id))
+        .map((s) => s.text)
+        .filter(Boolean);
+      const defLines = next
+        .map((s) => (isHanziiViSense(s.id) ? s.explanation || '' : s.text))
+        .filter(Boolean);
+      draft.setField('wordVi', viLines.join('\n'));
+      draft.setField('definition', defLines.join('\n'));
+    } else {
+      draft.setField('definition', next.map((s) => s.text).join('\n'));
+    }
+
+    if (!exists && entryAutoFields?.hanja && languageHasField(activeLang, 'hanja')) {
+      draft.setField('hanja', entryAutoFields.hanja);
+    }
 
     if (activeLangDef.normalizePos) {
       const currentBasePos = stripPosGuideword(draft.fields.partOfSpeech);
@@ -762,6 +806,9 @@ export function App() {
   const handleClearSelectedSenses = () => {
     setSelectedSenses([]);
     draft.setField('definition', '');
+    if (languageHasField(activeLang, 'wordVi')) {
+      draft.setField('wordVi', '');
+    }
     if (activeLangDef.normalizePos && draft.fields.partOfSpeech.trim()) {
       const basePos = stripPosGuideword(draft.fields.partOfSpeech);
       if (basePos !== draft.fields.partOfSpeech.trim()) {
@@ -770,17 +817,50 @@ export function App() {
     }
   };
 
+  const activeEdgeVoice =
+    settings.edgeTts?.voices?.[activeLang] || DEFAULT_EDGE_TTS_CONFIG.voices[activeLang];
+  const activeEdgeRate = settings.edgeTts?.rate ?? DEFAULT_EDGE_TTS_CONFIG.rate;
+
+  const activeElevenCfg = settings.elevenlabsApi ?? DEFAULT_ELEVENLABS_API_CONFIG;
+  const activeElevenVoiceId = activeElevenCfg.voices?.[activeLang] || '';
+  const activeElevenVoiceLabel =
+    activeElevenCfg.voiceNames?.[activeLang] || activeElevenVoiceId || 'Chưa chọn giọng';
+  const activeElevenModelId = activeElevenCfg.modelId || DEFAULT_ELEVENLABS_MODEL;
+  const activeElevenSpeed = activeElevenCfg.speed ?? 1.0;
+
   const handleGenerateWordAudio = async () => {
     setWordAudioLoading(true);
     setWordAudioError(null);
     try {
-      const take = await api.generateWordAudio({
-        text: draft.fields.word,
-        model: wordModelOverride,
-        voice: activeProfile.ttsVoice || settings.openai.voice || 'alloy',
-        speed: wordSpeedOverride,
-        instructions: activeProfile.ttsInstructions || settings.openai.instructions,
-      });
+      const source = settings.wordAudioSource;
+      const take = await api.generateWordAudio(
+        source === 'edge_tts'
+          ? {
+              text: draft.fields.word,
+              provider: 'edge',
+              lang: activeLang,
+              voice: activeEdgeVoice,
+              speed: activeEdgeRate,
+            }
+          : source === 'elevenlabs_api'
+            ? {
+                text: draft.fields.word,
+                provider: 'elevenlabs',
+                lang: activeLang,
+                model: activeElevenModelId,
+                voice: activeElevenVoiceId,
+                voiceName: activeElevenVoiceLabel,
+                speed: activeElevenSpeed,
+              }
+            : {
+                text: draft.fields.word,
+                provider: 'openai',
+                model: wordModelOverride,
+                voice: activeProfile.ttsVoice || settings.openai.voice || 'alloy',
+                speed: wordSpeedOverride,
+                instructions: activeProfile.ttsInstructions || settings.openai.instructions,
+              },
+      );
       setWordTakes((prev) => [...prev, take]);
       setSelectedWordTakeId(take.id);
     } catch (err) {
@@ -796,25 +876,72 @@ export function App() {
     if (selectedWordTakeId === id) setSelectedWordTakeId(null);
   };
 
-  const handleOpenElevenLabsWithText = async () => {
-    const clean = cleanTextForTts(draft.fields.exampleEn);
+  const handleGenerateExampleAudio = async () => {
+    setExampleAudioLoading(true);
+    setExampleAudioError(null);
+    try {
+      const isEleven = settings.exampleAudioSource === 'elevenlabs_api';
+      const take = await api.generateExampleAudio(
+        isEleven
+          ? {
+              text: cleanTextForTts(draft.fields.exampleEn),
+              provider: 'elevenlabs',
+              lang: activeLang,
+              model: activeElevenModelId,
+              voice: activeElevenVoiceId,
+              voiceName: activeElevenVoiceLabel,
+              speed: activeElevenSpeed,
+            }
+          : {
+              text: cleanTextForTts(draft.fields.exampleEn),
+              provider: 'edge',
+              lang: activeLang,
+              voice: activeEdgeVoice,
+              speed: activeEdgeRate,
+            },
+      );
+      setExampleTakes((prev) => [...prev, take]);
+      setSelectedExampleTakeId(take.id);
+    } catch (err) {
+      setExampleAudioError(err instanceof Error ? err.message : 'Lỗi tạo audio câu ví dụ.');
+    } finally {
+      setExampleAudioLoading(false);
+    }
+  };
+
+  const handleDeleteExampleTake = async (id: string) => {
+    await api.deleteAudioTake(id).catch(() => {});
+    setExampleTakes((prev) => prev.filter((t) => t.id !== id));
+    if (selectedExampleTakeId === id) setSelectedExampleTakeId(null);
+  };
+
+  const openElevenLabsHandoff = async (rawText: string, label: string) => {
+    const clean = cleanTextForTts(rawText);
     const targetUrl = 'https://elevenlabs.io/app/speech-synthesis/text-to-speech';
     if (clean) {
       try {
         await api.sendElevenLabsHandoff(clean);
         showToast(
-          'Đã gửi câu ví dụ sang ElevenLabs (Extension sẽ tự điền vào ô nhập).',
+          `Đã gửi ${label} sang ElevenLabs (Extension sẽ tự điền vào ô nhập).`,
           'success',
         );
       } catch (err) {
         showToast(
-          err instanceof Error ? err.message : 'Không gửi được câu sang hàng đợi ElevenLabs.',
+          err instanceof Error
+            ? err.message
+            : `Không gửi được ${label} sang hàng đợi ElevenLabs.`,
           'error',
         );
       }
     }
     window.open(targetUrl, 'ass_elevenlabs');
   };
+
+  const handleOpenElevenLabsWithWord = () =>
+    openElevenLabsHandoff(draft.fields.word, 'từ vựng');
+
+  const handleOpenElevenLabsWithText = () =>
+    openElevenLabsHandoff(draft.fields.exampleEn, 'câu ví dụ');
 
   const handleLoadFallbackDictionary = async () => {
     const clean = draft.fields.word.trim();
@@ -836,6 +963,13 @@ export function App() {
           if (fg) draft.setField('furigana', (curr) => (curr.trim() ? curr : fg));
         }
       }
+      if (languageHasField(activeLang, 'hanja')) {
+        const hj =
+          res.readings.find((r) => r.autoFields?.hanja)?.autoFields?.hanja ||
+          res.entries.find((e) => e.autoFields?.hanja)?.autoFields?.hanja ||
+          '';
+        if (hj) draft.setField('hanja', (curr) => (curr.trim() ? curr : hj));
+      }
       if (res.entries.length > 0) {
         showToast(activeLangDef.fallbackToastMessage, 'info');
       } else if (res.entryError) {
@@ -848,114 +982,126 @@ export function App() {
     }
   };
 
+  const handleSelectDictionaryImage = async (img: DictionaryImageItem) => {
+    setSelectingDictImageUrl(img.url);
+    try {
+      const uploaded = await api.uploadTempImage({
+        imageUrl: img.url,
+        filename: `${draft.fields.word.trim() || 'hanzii'}.jpg`,
+      });
+      draft.setCardImage(uploaded);
+      draft.setLastInboxBadge({ target: 'image', source: img.source || 'Hanzii' });
+      triggerFieldFlash('image');
+      showToast('Đã chọn hình ảnh minh họa từ từ điển.', 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Không tải được hình ảnh minh họa từ từ điển.',
+        'error',
+      );
+    } finally {
+      setSelectingDictImageUrl(null);
+    }
+  };
+
   const activeDeck = targetDeck || activeProfile.defaultDeck;
 
-  const handleSaveCard = useCallback(
-    async (advanceNext = false) => {
-      if (!draft.fields.word.trim()) {
-        showToast('Vui lòng nhập từ vựng trước khi lưu.', 'error');
-        wordInputRef.current?.focus();
-        return;
+  const handleSaveCard = useCallback(async () => {
+    if (!draft.fields.word.trim()) {
+      showToast('Vui lòng nhập từ vựng trước khi lưu.', 'error');
+      wordInputRef.current?.focus();
+      return;
+    }
+
+    setSavingCard(true);
+    try {
+      const vis = { ...DEFAULT_FIELD_VISIBILITY, ...(activeProfile.visibleFields ?? {}) };
+      const isWordFolderMode = settings.wordAudioSource === 'folder_scan';
+
+      await api.saveCardToAnki({
+        lang: activeLang,
+        mode: 'create',
+        deckName: activeDeck,
+        modelName: activeProfile.defaultNoteType,
+        values: {
+          word: draft.fields.word,
+          partOfSpeech: vis.partOfSpeech ? draft.fields.partOfSpeech : '',
+          ipa: languageHasField(activeLang, 'ipa') && vis.ipa ? draft.fields.ipa : '',
+          typeAnswer: vis.typeAnswer ? draft.fields.typeAnswer : '',
+          pastForms:
+            languageHasField(activeLang, 'pastForms') && vis.pastForms
+              ? draft.fields.pastForms
+              : '',
+          furigana:
+            languageHasField(activeLang, 'furigana') && vis.furigana ? draft.fields.furigana : '',
+          hanja: languageHasField(activeLang, 'hanja') && vis.hanja ? draft.fields.hanja : '',
+          wordVi: languageHasField(activeLang, 'wordVi') && vis.wordVi ? draft.fields.wordVi : '',
+          synonyms:
+            languageHasField(activeLang, 'synonyms') && vis.synonyms ? draft.fields.synonyms : '',
+          antonyms:
+            languageHasField(activeLang, 'antonyms') && vis.antonyms ? draft.fields.antonyms : '',
+          definition: vis.definition ? draft.fields.definition : '',
+          exampleEn: vis.exampleEn ? draft.fields.exampleEn : '',
+          exampleVi: vis.exampleVi ? draft.fields.exampleVi : '',
+        },
+        customValues: draft.fields.customValues,
+        imageTempId: vis.image ? (draft.cardImage?.id ?? null) : null,
+        keepExistingImage: false,
+        wordAudioTakeId: vis.wordAudio && !isWordFolderMode ? selectedWordTakeId : null,
+        wordDownloadFileId:
+          vis.wordAudio && isWordFolderMode ? wordDownloads.selectedFileId : null,
+        exampleAudioTakeId:
+          vis.exampleAudio &&
+          (settings.exampleAudioSource === 'edge_tts' ||
+            settings.exampleAudioSource === 'elevenlabs_api')
+            ? selectedExampleTakeId
+            : null,
+        exampleDownloadFileId:
+          vis.exampleAudio && settings.exampleAudioSource === 'elevenlabs_downloads'
+            ? exampleDownloads.selectedFileId
+            : null,
+        keepExistingWordAudio: false,
+        keepExistingExampleAudio: false,
+      });
+
+      if (exampleDownloads.selectedFileId && settings.elevenlabsDownloads.deleteSourceAfterSave) {
+        void exampleDownloads.refresh();
+      }
+      if (isWordFolderMode && wordDownloads.filter === 'cambridge_audio') {
+        wordDownloads.clearSelection(true);
+      } else if (
+        isWordFolderMode &&
+        wordDownloads.selectedFileId &&
+        settings.wordAudioDownloads.deleteSourceAfterSave
+      ) {
+        void wordDownloads.refresh();
       }
 
-      setSavingCard(true);
-      try {
-        const isUpdate = tab === 'enrich' && currentEnrichNote !== null;
-        const vis = { ...DEFAULT_FIELD_VISIBILITY, ...(activeProfile.visibleFields ?? {}) };
-        const isWordFolderMode = settings.wordAudioSource === 'folder_scan';
-        const includeWordAudio = isUpdate || vis.wordAudio;
-        const includeExampleAudio = isUpdate || vis.exampleAudio;
-        const includeImage = isUpdate || vis.image;
-        const hasNewWordAudio = includeWordAudio
-          ? isWordFolderMode
-            ? Boolean(wordDownloads.selectedFileId)
-            : Boolean(selectedWordTakeId)
-          : false;
-
-        await api.saveCardToAnki({
-          lang: activeLang,
-          mode: isUpdate ? 'update' : 'create',
-          noteId: isUpdate ? currentEnrichNote.noteId : undefined,
-          deckName: activeDeck,
-          modelName: isUpdate ? currentEnrichNote.modelName : activeProfile.defaultNoteType,
-          values: {
-            word: draft.fields.word,
-            partOfSpeech: isUpdate || vis.partOfSpeech ? draft.fields.partOfSpeech : '',
-            ipa: isUpdate || vis.ipa ? draft.fields.ipa : '',
-            typeAnswer: isUpdate || vis.typeAnswer ? draft.fields.typeAnswer : '',
-            pastForms:
-              languageHasField(activeLang, 'pastForms') && (isUpdate || vis.pastForms)
-                ? draft.fields.pastForms
-                : '',
-            furigana:
-              languageHasField(activeLang, 'furigana') && (isUpdate || vis.furigana)
-                ? draft.fields.furigana
-                : '',
-            definition: isUpdate || vis.definition ? draft.fields.definition : '',
-            exampleEn: isUpdate || vis.exampleEn ? draft.fields.exampleEn : '',
-            exampleVi: isUpdate || vis.exampleVi ? draft.fields.exampleVi : '',
-          },
-          customValues: draft.fields.customValues,
-          imageTempId: includeImage ? (draft.cardImage?.id ?? null) : null,
-          keepExistingImage: isUpdate && !draft.cardImage,
-          wordAudioTakeId: includeWordAudio && !isWordFolderMode ? selectedWordTakeId : null,
-          wordDownloadFileId:
-            includeWordAudio && isWordFolderMode ? wordDownloads.selectedFileId : null,
-          exampleDownloadFileId: includeExampleAudio ? exampleDownloads.selectedFileId : null,
-          keepExistingWordAudio: isUpdate && !hasNewWordAudio,
-          keepExistingExampleAudio: isUpdate && !exampleDownloads.selectedFileId,
-        });
-
-        if (exampleDownloads.selectedFileId && settings.elevenlabsDownloads.deleteSourceAfterSave) {
-          void exampleDownloads.refresh();
-        }
-        if (isWordFolderMode && wordDownloads.filter === 'cambridge_audio') {
-          wordDownloads.clearSelection(true);
-        } else if (
-          isWordFolderMode &&
-          wordDownloads.selectedFileId &&
-          settings.wordAudioDownloads.deleteSourceAfterSave
-        ) {
-          void wordDownloads.refresh();
-        }
-
-        if (isUpdate) {
-          enrichQueue.markUpdated(currentEnrichNote.noteId);
-          showToast(`Đã cập nhật thẻ "${draft.fields.word}" vào Anki!`, 'success');
-          if (advanceNext && enrichQueue.enrichIndex + 1 < enrichQueue.enrichNotes.length) {
-            enrichQueue.selectIndex(enrichQueue.enrichIndex + 1);
-          }
-        } else {
-          showToast(`Đã tạo thẻ "${draft.fields.word}" thành công trong Anki!`, 'success');
-          resetEditor(false);
-          window.setTimeout(() => wordInputRef.current?.focus(), 60);
-        }
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Lưu thẻ vào Anki thất bại.', 'error');
-      } finally {
-        setSavingCard(false);
-      }
-    },
-    [
-      activeDeck,
-      activeLang,
-      activeProfile.defaultNoteType,
-      activeProfile.visibleFields,
-      currentEnrichNote,
-      draft.cardImage,
-      draft.fields,
-      enrichQueue,
-      exampleDownloads,
-      resetEditor,
-      selectedWordTakeId,
-      settings.elevenlabsDownloads.deleteSourceAfterSave,
-      settings.wordAudioDownloads.deleteSourceAfterSave,
-      settings.wordAudioSource,
-      showToast,
-      tab,
-      wordDownloads,
-    ],
-  );
+      showToast(`Đã tạo thẻ "${draft.fields.word}" thành công trong Anki!`, 'success');
+      resetEditor(false);
+      window.setTimeout(() => wordInputRef.current?.focus(), 60);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Lưu thẻ vào Anki thất bại.', 'error');
+    } finally {
+      setSavingCard(false);
+    }
+  }, [
+    activeDeck,
+    activeLang,
+    activeProfile.defaultNoteType,
+    activeProfile.visibleFields,
+    draft.cardImage,
+    draft.fields,
+    exampleDownloads,
+    resetEditor,
+    selectedExampleTakeId,
+    selectedWordTakeId,
+    settings.elevenlabsDownloads.deleteSourceAfterSave,
+    settings.exampleAudioSource,
+    settings.wordAudioDownloads.deleteSourceAfterSave,
+    settings.wordAudioSource,
+    showToast,
+    wordDownloads,
+  ]);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -965,8 +1111,7 @@ export function App() {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         e.preventDefault();
         if (!savingCard) {
-          const isEnrich = tab === 'enrich' && currentEnrichNote !== null;
-          void handleSaveCard(isEnrich);
+          void handleSaveCard();
         }
         return;
       }
@@ -975,36 +1120,16 @@ export function App() {
         e.preventDefault();
         wordInputRef.current?.focus();
         wordInputRef.current?.select();
-        return;
-      }
-
-      if (tab === 'enrich' && enrichQueue.enrichNotes.length > 0 && e.altKey) {
-        if (e.key === 'ArrowLeft' && enrichQueue.enrichIndex > 0) {
-          e.preventDefault();
-          enrichQueue.selectIndex(enrichQueue.enrichIndex - 1);
-        } else if (
-          e.key === 'ArrowRight' &&
-          enrichQueue.enrichIndex < enrichQueue.enrichNotes.length - 1
-        ) {
-          e.preventDefault();
-          enrichQueue.selectIndex(enrichQueue.enrichIndex + 1);
-        }
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentEnrichNote, enrichQueue, handleSaveCard, savingCard, tab]);
+  }, [handleSaveCard, savingCard, tab]);
 
-  const existingWordAudio = currentEnrichNote
-    ? getNoteFieldValue(currentEnrichNote, activeProfile.fieldMapping.wordAudio)
-    : '';
-  const existingExampleAudio = currentEnrichNote
-    ? getNoteFieldValue(currentEnrichNote, activeProfile.fieldMapping.exampleAudio)
-    : '';
-  const existingImage = currentEnrichNote
-    ? getNoteFieldValue(currentEnrichNote, activeProfile.fieldMapping.image)
-    : '';
+  const existingWordAudio = '';
+  const existingExampleAudio = '';
+  const existingImage = '';
 
   const readingOptions = dictData?.readings ?? [];
   const hasOxfordPastForms = useMemo(
@@ -1069,29 +1194,26 @@ export function App() {
   );
 
   const isFieldShown = useCallback(
-    (key: ToggleableFieldKey, currentValue?: string) => {
-      if (effectiveVisibleFields[key]) return true;
-      if (tab === 'enrich' && currentEnrichNote && currentValue?.trim()) return true;
-      return false;
-    },
-    [currentEnrichNote, effectiveVisibleFields, tab],
+    (key: ToggleableFieldKey) => Boolean(effectiveVisibleFields[key]),
+    [effectiveVisibleFields],
   );
 
   const visibility = {
-    pos: isFieldShown('partOfSpeech', draft.fields.partOfSpeech),
-    ipa: isFieldShown('ipa', draft.fields.ipa),
-    typeAnswer: isFieldShown('typeAnswer', draft.fields.typeAnswer),
-    pastForms:
-      languageHasField(activeLang, 'pastForms') &&
-      isFieldShown('pastForms', draft.fields.pastForms),
-    furigana:
-      languageHasField(activeLang, 'furigana') && isFieldShown('furigana', draft.fields.furigana),
-    definition: isFieldShown('definition', draft.fields.definition),
-    exampleEn: isFieldShown('exampleEn', draft.fields.exampleEn),
-    exampleVi: isFieldShown('exampleVi', draft.fields.exampleVi),
-    image: isFieldShown('image', existingImage || draft.cardImage?.id),
-    wordAudio: isFieldShown('wordAudio', existingWordAudio),
-    exampleAudio: isFieldShown('exampleAudio', existingExampleAudio),
+    pos: isFieldShown('partOfSpeech'),
+    ipa: languageHasField(activeLang, 'ipa') && isFieldShown('ipa'),
+    typeAnswer: isFieldShown('typeAnswer'),
+    pastForms: languageHasField(activeLang, 'pastForms') && isFieldShown('pastForms'),
+    furigana: languageHasField(activeLang, 'furigana') && isFieldShown('furigana'),
+    hanja: languageHasField(activeLang, 'hanja') && isFieldShown('hanja'),
+    wordVi: languageHasField(activeLang, 'wordVi') && isFieldShown('wordVi'),
+    synonyms: languageHasField(activeLang, 'synonyms') && isFieldShown('synonyms'),
+    antonyms: languageHasField(activeLang, 'antonyms') && isFieldShown('antonyms'),
+    definition: isFieldShown('definition'),
+    exampleEn: isFieldShown('exampleEn'),
+    exampleVi: isFieldShown('exampleVi'),
+    image: isFieldShown('image'),
+    wordAudio: isFieldShown('wordAudio'),
+    exampleAudio: isFieldShown('exampleAudio'),
   };
 
   const fieldMetaMap = useMemo(
@@ -1110,6 +1232,10 @@ export function App() {
       typeAnswer: fallback('typeAnswer', 'Type Answer'),
       pastForms: fallback('pastForms', 'Past Simple and Past Participle'),
       furigana: fallback('furigana', 'Furigana'),
+      hanja: fallback('hanja', 'Hanja'),
+      wordVi: fallback('wordVi', 'Từ vựng (Tiếng Việt)'),
+      synonyms: fallback('synonyms', 'Từ đồng nghĩa'),
+      antonyms: fallback('antonyms', 'Từ trái nghĩa'),
       definition: fallback('definition', 'Definition'),
       exampleEn: fallback('exampleEn', 'Example'),
       exampleVi: fallback('exampleVi', 'Example (VI)'),
@@ -1122,9 +1248,138 @@ export function App() {
   const needsSetup = !ankiStatus.connected || !activeDeck || !activeProfile.defaultNoteType;
   const activeVoiceLabel = settings.openai.voice || 'alloy';
   const wordAudioBadgeSummary =
-    settings.wordAudioSource === 'folder_scan'
-      ? 'Quét thư mục Từ vựng'
-      : `OpenAI (${activeVoiceLabel})`;
+    settings.wordAudioSource === 'edge_tts'
+      ? `Edge TTS (${activeEdgeVoice.replace(/Neural$/, '')})`
+      : settings.wordAudioSource === 'elevenlabs_api'
+        ? `ElevenLabs ${activeElevenModelId} (${activeElevenVoiceLabel})`
+        : settings.wordAudioSource === 'folder_scan'
+          ? 'Quét thư mục Từ vựng'
+          : `OpenAI (${activeVoiceLabel})`;
+
+  // Auto-generate Word Audio via Microsoft Edge TTS whenever word has data
+  useEffect(() => {
+    if (
+      tab === 'settings' ||
+      settings.wordAudioSource !== 'edge_tts' ||
+      !(settings.edgeTts?.autoGenerateWord ?? true) ||
+      !visibility.wordAudio
+    ) {
+      return;
+    }
+    const cleanWord = cleanTextForTts(draft.fields.word);
+    if (!cleanWord) {
+      lastAutoEdgeWordKeyRef.current = '';
+      return;
+    }
+    const key = `${activeLang}|${activeEdgeVoice}|${activeEdgeRate}|${cleanWord}`;
+    if (lastAutoEdgeWordKeyRef.current === key) return;
+
+    const timer = window.setTimeout(() => {
+      if (lastAutoEdgeWordKeyRef.current === key) return;
+      lastAutoEdgeWordKeyRef.current = key;
+      const seq = ++autoEdgeWordSeqRef.current;
+      setWordAudioLoading(true);
+      setWordAudioError(null);
+      void api
+        .generateWordAudio({
+          text: cleanWord,
+          provider: 'edge',
+          lang: activeLang,
+          voice: activeEdgeVoice,
+          speed: activeEdgeRate,
+        })
+        .then((take) => {
+          if (autoEdgeWordSeqRef.current !== seq) return;
+          setWordTakes((prev) => [...prev.slice(-2), take]);
+          setSelectedWordTakeId(take.id);
+        })
+        .catch((err) => {
+          if (autoEdgeWordSeqRef.current !== seq) return;
+          lastAutoEdgeWordKeyRef.current = '';
+          setWordAudioError(
+            err instanceof Error ? err.message : 'Lỗi tự động tạo audio từ vựng (Edge TTS).',
+          );
+        })
+        .finally(() => {
+          if (autoEdgeWordSeqRef.current === seq) {
+            setWordAudioLoading(false);
+          }
+        });
+    }, 700);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    activeEdgeRate,
+    activeEdgeVoice,
+    activeLang,
+    draft.fields.word,
+    settings.edgeTts?.autoGenerateWord,
+    settings.wordAudioSource,
+    tab,
+    visibility.wordAudio,
+  ]);
+
+  // Auto-generate Example Audio via Microsoft Edge TTS whenever example sentence has data
+  useEffect(() => {
+    if (
+      tab === 'settings' ||
+      settings.exampleAudioSource !== 'edge_tts' ||
+      !(settings.edgeTts?.autoGenerateExample ?? true) ||
+      !visibility.exampleAudio
+    ) {
+      return;
+    }
+    const cleanExample = cleanTextForTts(draft.fields.exampleEn);
+    if (!cleanExample) {
+      lastAutoEdgeExampleKeyRef.current = '';
+      return;
+    }
+    const key = `${activeLang}|${activeEdgeVoice}|${activeEdgeRate}|${cleanExample}`;
+    if (lastAutoEdgeExampleKeyRef.current === key) return;
+
+    const timer = window.setTimeout(() => {
+      if (lastAutoEdgeExampleKeyRef.current === key) return;
+      lastAutoEdgeExampleKeyRef.current = key;
+      const seq = ++autoEdgeExampleSeqRef.current;
+      setExampleAudioLoading(true);
+      setExampleAudioError(null);
+      void api
+        .generateExampleAudio({
+          text: cleanExample,
+          lang: activeLang,
+          voice: activeEdgeVoice,
+          speed: activeEdgeRate,
+        })
+        .then((take) => {
+          if (autoEdgeExampleSeqRef.current !== seq) return;
+          setExampleTakes((prev) => [...prev.slice(-2), take]);
+          setSelectedExampleTakeId(take.id);
+        })
+        .catch((err) => {
+          if (autoEdgeExampleSeqRef.current !== seq) return;
+          lastAutoEdgeExampleKeyRef.current = '';
+          setExampleAudioError(
+            err instanceof Error ? err.message : 'Lỗi tự động tạo audio câu ví dụ (Edge TTS).',
+          );
+        })
+        .finally(() => {
+          if (autoEdgeExampleSeqRef.current === seq) {
+            setExampleAudioLoading(false);
+          }
+        });
+    }, 850);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    activeEdgeRate,
+    activeEdgeVoice,
+    activeLang,
+    draft.fields.exampleEn,
+    settings.edgeTts?.autoGenerateExample,
+    settings.exampleAudioSource,
+    tab,
+    visibility.exampleAudio,
+  ]);
 
   return (
     <div className="min-h-screen bg-[#f6f7fb] text-slate-900">
@@ -1133,7 +1388,6 @@ export function App() {
         activeLang={activeLang}
         activeLangDef={activeLangDef}
         wordAudioBadgeSummary={wordAudioBadgeSummary}
-        enrichCount={enrichQueue.enrichNotes.length}
         missingOpenAIKey={settings.wordAudioSource === 'openai_tts' && !settings.openai.hasApiKey}
         sseConnected={sseConnected}
         ankiStatus={ankiStatus}
@@ -1162,7 +1416,6 @@ export function App() {
               wordDownloads.setDir(next.wordAudioDownloads.downloadsDir);
               exampleDownloads.setFilter(next.elevenlabsDownloads.filterMode);
               exampleDownloads.setDir(next.elevenlabsDownloads.downloadsDir);
-              if (!enrichQueue.enrichDeck) enrichQueue.setEnrichDeck(next.defaultDeck);
               setTargetDeck(next.defaultDeck);
               void exampleDownloads.refresh(next.elevenlabsDownloads.filterMode);
               if (next.wordAudioSource === 'folder_scan') {
@@ -1208,25 +1461,6 @@ export function App() {
               </div>
             )}
 
-            {tab === 'enrich' && (
-              <EnrichQueueBar
-                ankiDecks={ankiDecks}
-                enrichDeck={enrichQueue.enrichDeck}
-                enrichPreset={enrichQueue.enrichPreset}
-                customQuery={enrichQueue.customQuery}
-                enrichNotes={enrichQueue.enrichNotes}
-                enrichIndex={enrichQueue.enrichIndex}
-                updatedNoteIds={enrichQueue.updatedNoteIds}
-                loadingNotes={enrichQueue.loadingNotes}
-                fieldMapping={activeProfile.fieldMapping}
-                onChangeDeck={enrichQueue.setEnrichDeck}
-                onChangePreset={enrichQueue.setEnrichPreset}
-                onChangeCustomQuery={enrichQueue.setCustomQuery}
-                onLoadNotes={() => void enrichQueue.loadNotes()}
-                onSelectIndex={enrichQueue.selectIndex}
-              />
-            )}
-
             <div className="grid gap-4 lg:grid-cols-12">
               <CardComposer
                 activeLang={activeLang}
@@ -1248,7 +1482,11 @@ export function App() {
                 existingImage={existingImage}
                 imageUploading={draft.imageUploading}
                 wordAudioSource={settings.wordAudioSource}
+                exampleAudioSource={settings.exampleAudioSource}
                 activeVoiceLabel={activeVoiceLabel}
+                activeEdgeVoiceLabel={activeEdgeVoice.replace(/Neural$/, '')}
+                activeElevenVoiceLabel={activeElevenVoiceLabel}
+                activeElevenModelId={activeElevenModelId}
                 existingWordAudio={existingWordAudio}
                 existingExampleAudio={existingExampleAudio}
                 wordTakes={wordTakes}
@@ -1257,6 +1495,10 @@ export function App() {
                 wordAudioError={wordAudioError}
                 wordModelOverride={wordModelOverride}
                 wordSpeedOverride={wordSpeedOverride}
+                exampleTakes={exampleTakes}
+                selectedExampleTakeId={selectedExampleTakeId}
+                exampleAudioLoading={exampleAudioLoading}
+                exampleAudioError={exampleAudioError}
                 wordDownloadsSlot={{
                   dir: wordDownloads.dir,
                   filter: wordDownloads.filter,
@@ -1310,6 +1552,10 @@ export function App() {
                 onDeleteWordTake={(id) => void handleDeleteWordTake(id)}
                 onChangeWordModelOverride={setWordModelOverride}
                 onChangeWordSpeedOverride={setWordSpeedOverride}
+                onGenerateExampleAudio={() => void handleGenerateExampleAudio()}
+                onSelectExampleTake={setSelectedExampleTakeId}
+                onDeleteExampleTake={(id) => void handleDeleteExampleTake(id)}
+                onOpenElevenLabsWithWord={() => void handleOpenElevenLabsWithWord()}
                 onOpenElevenLabsWithText={() => void handleOpenElevenLabsWithText()}
                 onOpenGeminiModal={() => setGeminiModalOpen(true)}
               />
@@ -1328,11 +1574,14 @@ export function App() {
                   selectedSenseIds={selectedSenses.map((s) => s.id)}
                   onToggleSense={handleToggleCambridgeSense}
                   onClearSelectedSenses={handleClearSelectedSenses}
-                  onUseExample={(ex) => {
+                  onUseExample={(ex, exVi) => {
                     draft.setField('exampleEn', ex);
                     triggerFieldFlash('example_en');
+                    if (exVi && exVi.trim()) {
+                      draft.setField('exampleVi', exVi.trim());
+                    }
                     showToast(
-                      `Đã chèn câu ví dụ từ ${activeLangDef.primarySourceLabel} vào ${fieldLabels.exampleEn}.`,
+                      `Đã chèn câu ví dụ từ ${activeLangDef.primarySourceLabel} vào ${fieldLabels.exampleEn}${exVi ? ` & ${fieldLabels.exampleVi}` : ''}.`,
                       'info',
                     );
                   }}
@@ -1341,8 +1590,13 @@ export function App() {
                     const formatted = activeLangDef.stripReadingSlashes
                       ? stripIpaSlashes(val)
                       : val;
-                    draft.setField('ipa', formatted);
+                    if (formatted && languageHasField(activeLang, 'ipa')) {
+                      draft.setField('ipa', formatted);
+                    }
                     if (autoFields?.pastForms) draft.setField('pastForms', autoFields.pastForms);
+                    if (autoFields?.hanja && languageHasField(activeLang, 'hanja')) {
+                      draft.setField('hanja', autoFields.hanja);
+                    }
                     if (autoFields?.furigana) {
                       draft.setField('furigana', autoFields.furigana);
                     } else if (languageHasField(activeLang, 'furigana')) {
@@ -1363,6 +1617,17 @@ export function App() {
                   onChangeCambridgeMode={
                     activeLang === 'en' ? (mode) => void handleChangeCambridgeMode(mode) : undefined
                   }
+                  selectedImageUrl={draft.cardImage?.sourceUrl ?? null}
+                  selectingImageUrl={selectingDictImageUrl}
+                  onSelectImage={(img) => void handleSelectDictionaryImage(img)}
+                  onUseSynonyms={(list) => {
+                    draft.setField('synonyms', list.join(', '));
+                    showToast('Đã điền từ đồng nghĩa vào thẻ.', 'info');
+                  }}
+                  onUseAntonyms={(list) => {
+                    draft.setField('antonyms', list.join(', '));
+                    showToast('Đã điền từ trái nghĩa vào thẻ.', 'info');
+                  }}
                 />
               </div>
             </div>
@@ -1372,8 +1637,6 @@ export function App() {
 
       {tab !== 'settings' && (
         <StickyActionDock
-          isEnrichNote={tab === 'enrich'}
-          currentEnrichNote={currentEnrichNote}
           ankiDecks={ankiDecks}
           activeDeck={activeDeck}
           mappingPresets={activeProfile.mappingPresets ?? []}
@@ -1383,7 +1646,7 @@ export function App() {
           onSelectMappingPreset={(id) => void handleSelectMappingPreset(id)}
           onOpenSettings={() => setTab('settings')}
           onOpenPreview={() => setPreviewOpen(true)}
-          onSaveCard={(advanceNext) => void handleSaveCard(advanceNext)}
+          onSaveCard={() => void handleSaveCard()}
         />
       )}
 
@@ -1397,6 +1660,10 @@ export function App() {
         typeAnswer={visibility.typeAnswer ? draft.fields.typeAnswer : ''}
         pastForms={visibility.pastForms ? draft.fields.pastForms : ''}
         furigana={visibility.furigana ? draft.fields.furigana : ''}
+        hanja={visibility.hanja ? draft.fields.hanja : ''}
+        wordVi={visibility.wordVi ? draft.fields.wordVi : ''}
+        synonyms={visibility.synonyms ? draft.fields.synonyms : ''}
+        antonyms={visibility.antonyms ? draft.fields.antonyms : ''}
         definition={visibility.definition ? draft.fields.definition : ''}
         exampleEn={visibility.exampleEn ? draft.fields.exampleEn : ''}
         exampleVi={visibility.exampleVi ? draft.fields.exampleVi : ''}
@@ -1406,13 +1673,22 @@ export function App() {
         }
         hasExampleAudio={
           visibility.exampleAudio &&
-          Boolean(exampleDownloads.selectedFileId || existingExampleAudio.trim())
+          Boolean(
+            (settings.exampleAudioSource === 'edge_tts' ||
+            settings.exampleAudioSource === 'elevenlabs_api'
+              ? selectedExampleTakeId
+              : exampleDownloads.selectedFileId) || existingExampleAudio.trim(),
+          )
         }
         customFields={activeProfile.customFields ?? []}
         customValues={draft.fields.customValues}
         typeAnswerLabel={fieldLabels.typeAnswer}
         pastFormsLabel={fieldLabels.pastForms}
         furiganaLabel={fieldLabels.furigana}
+        hanjaLabel={fieldLabels.hanja}
+        wordViLabel={fieldLabels.wordVi}
+        synonymsLabel={fieldLabels.synonyms}
+        antonymsLabel={fieldLabels.antonyms}
         definitionLabel={fieldLabels.definition}
         wordAudioLabel={fieldLabels.wordAudio}
         exampleAudioLabel={fieldLabels.exampleAudio}

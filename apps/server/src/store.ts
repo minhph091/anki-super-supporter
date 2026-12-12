@@ -4,6 +4,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   createDefaultLanguageProfile,
+  DEFAULT_EDGE_TTS_CONFIG,
+  DEFAULT_ELEVENLABS_API_CONFIG,
+  DEFAULT_ELEVENLABS_MODEL,
   DEFAULT_FIELD_VISIBILITY,
   DEFAULT_GEMINI_MODEL,
   DEFAULT_SETTINGS,
@@ -182,6 +185,21 @@ export function deleteStoredGeminiApiKey(): void {
   secretVault.delete('gemini_api_key');
 }
 
+export function getStoredElevenLabsApiKey(): string {
+  migrateLegacySettingsIfNeeded();
+  const fromVault = secretVault.get('elevenlabs_api_key');
+  if (fromVault) return fromVault;
+  return cleanSecretValue(process.env.ELEVENLABS_API_KEY || '');
+}
+
+export function setStoredElevenLabsApiKey(apiKey: string): void {
+  secretVault.set('elevenlabs_api_key', apiKey);
+}
+
+export function deleteStoredElevenLabsApiKey(): void {
+  secretVault.delete('elevenlabs_api_key');
+}
+
 const LEGACY_GEMINI_PROMPTS = new Set([
   'Hãy tạo các câu ví dụ tiếng Anh tự nhiên, thông dụng trong giao tiếp hoặc học thuật cho từ vựng "{{word}}", kèm bản dịch tiếng Việt chuẩn xác. Trong mỗi câu ví dụ, hãy in đậm từ vựng (hoặc dạng chia của nó) bằng thẻ <b>...</b>.',
   'Hãy tạo các câu ví dụ tiếng Nhật tự nhiên, thực tế trong đời sống (kèm cách dùng chuẩn) cho từ vựng "{{word}}", kèm bản dịch tiếng Việt tự nhiên. Trong mỗi câu ví dụ, hãy in đậm từ vựng bằng thẻ <b>...</b>.',
@@ -255,6 +273,20 @@ function mergeLanguageProfile(
   const activeMappingPresetId = mappingPresets.some((p) => p.id === rawActivePresetId)
     ? rawActivePresetId
     : '';
+  const mergedFieldMapping = {
+    ...defaults.fieldMapping,
+    ...(base.fieldMapping ?? {}),
+    ...(override?.fieldMapping ?? {}),
+  };
+  // Auto-migrate early ZH profile where `definition` was mapped to "Từ vựng (Tiếng Việt)" before `wordVi` was split out
+  if (
+    lang === 'zh' &&
+    mergedFieldMapping.definition === 'Từ vựng (Tiếng Việt)' &&
+    mergedFieldMapping.wordVi === 'Từ vựng (Tiếng Việt)'
+  ) {
+    mergedFieldMapping.definition = 'Definition';
+  }
+
   return {
     defaultDeck: override?.defaultDeck ?? base.defaultDeck ?? defaults.defaultDeck,
     defaultNoteType: override?.defaultNoteType ?? base.defaultNoteType ?? defaults.defaultNoteType,
@@ -270,11 +302,7 @@ function mergeLanguageProfile(
               : 'english',
       }
       : {}),
-    fieldMapping: {
-      ...defaults.fieldMapping,
-      ...(base.fieldMapping ?? {}),
-      ...(override?.fieldMapping ?? {}),
-    },
+    fieldMapping: mergedFieldMapping,
     visibleFields: {
       ...defaults.visibleFields,
       ...(base.visibleFields ?? {}),
@@ -343,6 +371,7 @@ export function loadSettings(): AppSettings {
 
   const effectiveKey = getStoredOpenAIApiKey();
   const effectiveGeminiKey = getStoredGeminiApiKey();
+  const effectiveElevenLabsKey = getStoredElevenLabsApiKey();
   const activeLanguage: LanguageCode = isSupportedLanguage(raw.activeLanguage)
     ? raw.activeLanguage
     : 'en';
@@ -394,7 +423,64 @@ export function loadSettings(): AppSettings {
     autoClipboardImage:
       typeof raw.autoClipboardImage === 'boolean' ? raw.autoClipboardImage : true,
     wordAudioSource:
-      raw.wordAudioSource === 'folder_scan' ? 'folder_scan' : 'openai_tts',
+      raw.wordAudioSource === 'folder_scan' ||
+      raw.wordAudioSource === 'edge_tts' ||
+      raw.wordAudioSource === 'elevenlabs_api'
+        ? raw.wordAudioSource
+        : 'openai_tts',
+    exampleAudioSource:
+      raw.exampleAudioSource === 'edge_tts' || raw.exampleAudioSource === 'elevenlabs_api'
+        ? raw.exampleAudioSource
+        : 'elevenlabs_downloads',
+    edgeTts: {
+      voices: {
+        ...DEFAULT_EDGE_TTS_CONFIG.voices,
+        ...(raw.edgeTts?.voices ?? {}),
+      },
+      rate:
+        typeof raw.edgeTts?.rate === 'number' && Number.isFinite(raw.edgeTts.rate)
+          ? Math.min(Math.max(raw.edgeTts.rate, 0.5), 1.5)
+          : DEFAULT_EDGE_TTS_CONFIG.rate,
+      autoGenerateWord:
+        typeof raw.edgeTts?.autoGenerateWord === 'boolean'
+          ? raw.edgeTts.autoGenerateWord
+          : true,
+      autoGenerateExample:
+        typeof raw.edgeTts?.autoGenerateExample === 'boolean'
+          ? raw.edgeTts.autoGenerateExample
+          : true,
+    },
+    elevenlabsApi: {
+      ...DEFAULT_ELEVENLABS_API_CONFIG,
+      ...(raw.elevenlabsApi ?? {}),
+      modelId: raw.elevenlabsApi?.modelId?.trim() || DEFAULT_ELEVENLABS_MODEL,
+      voices: {
+        ...DEFAULT_ELEVENLABS_API_CONFIG.voices,
+        ...(raw.elevenlabsApi?.voices ?? {}),
+      },
+      voiceNames: {
+        ...(DEFAULT_ELEVENLABS_API_CONFIG.voiceNames ?? { en: '', ja: '', ko: '', zh: '' }),
+        ...(raw.elevenlabsApi?.voiceNames ?? {}),
+      },
+      stability:
+        typeof raw.elevenlabsApi?.stability === 'number' &&
+        Number.isFinite(raw.elevenlabsApi.stability)
+          ? Math.min(Math.max(raw.elevenlabsApi.stability, 0), 1)
+          : DEFAULT_ELEVENLABS_API_CONFIG.stability,
+      similarityBoost:
+        typeof raw.elevenlabsApi?.similarityBoost === 'number' &&
+        Number.isFinite(raw.elevenlabsApi.similarityBoost)
+          ? Math.min(Math.max(raw.elevenlabsApi.similarityBoost, 0), 1)
+          : DEFAULT_ELEVENLABS_API_CONFIG.similarityBoost,
+      speed:
+        typeof raw.elevenlabsApi?.speed === 'number' && Number.isFinite(raw.elevenlabsApi.speed)
+          ? Math.min(Math.max(raw.elevenlabsApi.speed, 0.7), 1.2)
+          : DEFAULT_ELEVENLABS_API_CONFIG.speed,
+      apiKey: effectiveElevenLabsKey,
+      hasApiKey: Boolean(effectiveElevenLabsKey),
+      apiKeyMasked: maskSecretKey(effectiveElevenLabsKey),
+      storagePath: PERSISTENT_CONFIG_DIR,
+    },
     wordAudioDownloads: {
       ...defaultWithDir.wordAudioDownloads,
       ...(raw.wordAudioDownloads ?? {}),
@@ -454,6 +540,10 @@ export function getPublicSettings(): AppSettings {
       ...full.gemini,
       apiKey: '',
     },
+    elevenlabsApi: {
+      ...full.elevenlabsApi,
+      apiKey: '',
+    },
   };
 }
 
@@ -470,6 +560,12 @@ export function saveSettings(partial: Partial<AppSettings>): AppSettings {
   const incomingGeminiKey = partial.gemini?.apiKey ? cleanSecretValue(partial.gemini.apiKey) : '';
   if (incomingGeminiKey) {
     setStoredGeminiApiKey(incomingGeminiKey);
+  }
+  const incomingElevenLabsKey = partial.elevenlabsApi?.apiKey
+    ? cleanSecretValue(partial.elevenlabsApi.apiKey)
+    : '';
+  if (incomingElevenLabsKey) {
+    setStoredElevenLabsApiKey(incomingElevenLabsKey);
   }
 
   const nextActiveLanguage: LanguageCode = isSupportedLanguage(partial.activeLanguage)
@@ -532,9 +628,74 @@ export function saveSettings(partial: Partial<AppSettings>): AppSettings {
         ? partial.autoClipboardImage
         : current.autoClipboardImage,
     wordAudioSource:
-      partial.wordAudioSource === 'folder_scan' || partial.wordAudioSource === 'openai_tts'
+      partial.wordAudioSource === 'folder_scan' ||
+      partial.wordAudioSource === 'openai_tts' ||
+      partial.wordAudioSource === 'edge_tts' ||
+      partial.wordAudioSource === 'elevenlabs_api'
         ? partial.wordAudioSource
         : current.wordAudioSource,
+    exampleAudioSource:
+      partial.exampleAudioSource === 'edge_tts' ||
+      partial.exampleAudioSource === 'elevenlabs_downloads' ||
+      partial.exampleAudioSource === 'elevenlabs_api'
+        ? partial.exampleAudioSource
+        : current.exampleAudioSource,
+    edgeTts: {
+      voices: {
+        ...DEFAULT_EDGE_TTS_CONFIG.voices,
+        ...(current.edgeTts?.voices ?? {}),
+        ...(partial.edgeTts?.voices ?? {}),
+      },
+      rate:
+        typeof partial.edgeTts?.rate === 'number' && Number.isFinite(partial.edgeTts.rate)
+          ? Math.min(Math.max(partial.edgeTts.rate, 0.5), 1.5)
+          : (current.edgeTts?.rate ?? DEFAULT_EDGE_TTS_CONFIG.rate),
+      autoGenerateWord:
+        typeof partial.edgeTts?.autoGenerateWord === 'boolean'
+          ? partial.edgeTts.autoGenerateWord
+          : (current.edgeTts?.autoGenerateWord ?? true),
+      autoGenerateExample:
+        typeof partial.edgeTts?.autoGenerateExample === 'boolean'
+          ? partial.edgeTts.autoGenerateExample
+          : (current.edgeTts?.autoGenerateExample ?? true),
+    },
+    elevenlabsApi: {
+      ...current.elevenlabsApi,
+      ...(partial.elevenlabsApi ?? {}),
+      modelId:
+        partial.elevenlabsApi?.modelId?.trim() ||
+        current.elevenlabsApi?.modelId ||
+        DEFAULT_ELEVENLABS_MODEL,
+      voices: {
+        ...DEFAULT_ELEVENLABS_API_CONFIG.voices,
+        ...(current.elevenlabsApi?.voices ?? {}),
+        ...(partial.elevenlabsApi?.voices ?? {}),
+      },
+      voiceNames: {
+        ...(DEFAULT_ELEVENLABS_API_CONFIG.voiceNames ?? { en: '', ja: '', ko: '', zh: '' }),
+        ...(current.elevenlabsApi?.voiceNames ?? {}),
+        ...(partial.elevenlabsApi?.voiceNames ?? {}),
+      },
+      stability:
+        typeof partial.elevenlabsApi?.stability === 'number' &&
+        Number.isFinite(partial.elevenlabsApi.stability)
+          ? Math.min(Math.max(partial.elevenlabsApi.stability, 0), 1)
+          : (current.elevenlabsApi?.stability ?? DEFAULT_ELEVENLABS_API_CONFIG.stability),
+      similarityBoost:
+        typeof partial.elevenlabsApi?.similarityBoost === 'number' &&
+        Number.isFinite(partial.elevenlabsApi.similarityBoost)
+          ? Math.min(Math.max(partial.elevenlabsApi.similarityBoost, 0), 1)
+          : (current.elevenlabsApi?.similarityBoost ?? DEFAULT_ELEVENLABS_API_CONFIG.similarityBoost),
+      speed:
+        typeof partial.elevenlabsApi?.speed === 'number' &&
+        Number.isFinite(partial.elevenlabsApi.speed)
+          ? Math.min(Math.max(partial.elevenlabsApi.speed, 0.7), 1.2)
+          : (current.elevenlabsApi?.speed ?? DEFAULT_ELEVENLABS_API_CONFIG.speed),
+      apiKey: '', // Never store plaintext secret in settings.json
+      hasApiKey: undefined,
+      apiKeyMasked: undefined,
+      storagePath: undefined,
+    },
     wordAudioDownloads: {
       ...current.wordAudioDownloads,
       ...(partial.wordAudioDownloads ?? {}),

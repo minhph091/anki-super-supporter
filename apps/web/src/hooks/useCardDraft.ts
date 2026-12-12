@@ -18,6 +18,10 @@ export interface CardDraftFields {
   typeAnswer: string;
   pastForms: string;
   furigana: string;
+  hanja: string;
+  wordVi: string;
+  synonyms: string;
+  antonyms: string;
   definition: string;
   exampleEn: string;
   exampleVi: string;
@@ -40,6 +44,10 @@ const EMPTY_DRAFT: CardDraftFields = {
   typeAnswer: '',
   pastForms: '',
   furigana: '',
+  hanja: '',
+  wordVi: '',
+  synonyms: '',
+  antonyms: '',
   definition: '',
   exampleEn: '',
   exampleVi: '',
@@ -118,6 +126,10 @@ export function useCardDraft({
           fields.typeAnswer.trim() ||
           fields.pastForms.trim() ||
           fields.furigana.trim() ||
+          fields.hanja.trim() ||
+          fields.wordVi.trim() ||
+          fields.synonyms.trim() ||
+          fields.antonyms.trim() ||
           fields.definition.trim() ||
           fields.exampleEn.trim() ||
           fields.exampleVi.trim() ||
@@ -187,6 +199,10 @@ export function useCardDraft({
         typeAnswer: stripHtmlToPlainText(getNoteFieldValue(note, m.typeAnswer)),
         pastForms: stripHtmlToPlainText(getNoteFieldValue(note, m.pastForms)),
         furigana: stripHtmlToPlainText(getNoteFieldValue(note, m.furigana)),
+        hanja: stripHtmlToPlainText(getNoteFieldValue(note, m.hanja)),
+        wordVi: sanitizeAnkiBoldText(getNoteFieldValue(note, m.wordVi), false),
+        synonyms: stripHtmlToPlainText(getNoteFieldValue(note, m.synonyms)),
+        antonyms: stripHtmlToPlainText(getNoteFieldValue(note, m.antonyms)),
         definition: sanitizeAnkiBoldText(getNoteFieldValue(note, m.definition), false),
         exampleEn: sanitizeAnkiBoldText(getNoteFieldValue(note, m.exampleEn), false),
         exampleVi: sanitizeAnkiBoldText(getNoteFieldValue(note, m.exampleVi), false),
