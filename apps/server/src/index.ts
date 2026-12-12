@@ -11,6 +11,7 @@ import {
 } from './store.js';
 import { getConnectedClientCount } from './inboxHub.js';
 import { startAllWatchers, stopAllWatchers } from './services/watchers.js';
+import { closeHanziiBrowser } from './services/dictionary/hanziiPlaywright.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerDictionaryRoutes } from './routes/dictionary.js';
 import { registerAudioRoutes } from './routes/audio.js';
@@ -45,11 +46,11 @@ startAllWatchers();
 
 process.on('SIGINT', () => {
   stopAllWatchers();
-  process.exit(0);
+  void closeHanziiBrowser().finally(() => process.exit(0));
 });
 process.on('SIGTERM', () => {
   stopAllWatchers();
-  process.exit(0);
+  void closeHanziiBrowser().finally(() => process.exit(0));
 });
 process.on('exit', stopAllWatchers);
 

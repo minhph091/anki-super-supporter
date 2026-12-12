@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   slugifyFilename,
   type DownloadedAudioFile,
@@ -27,15 +27,40 @@ interface UseDownloadsAudioOptions {
   kind: 'example' | 'word';
   initialFilter: DownloadsFilterMode;
   onNotify: (text: string, tone?: 'success' | 'info' | 'error') => void;
+  onNewFileNotify?: (filename: string, kind: 'example' | 'word') => void;
+  /**
+   * Decides whether this slot should auto-select a newly arrived top file on SSE scan.
+   * Return 'force' to select even if another file was already chosen (e.g. user clicked
+   * "Mở & Điền ElevenLabs" on this slot), 'if_empty' to select only when nothing is selected,
+   * or 'skip' to leave selection untouched.
+   */
+  getAutoSelectPolicy?: (
+    newestFileId: string,
+    isBrandNewFile: boolean,
+  ) => 'force' | 'if_empty' | 'skip';
+  onFileDeleted?: (id: string) => void;
 }
 
-export function useDownloadsAudio({ kind, initialFilter, onNotify }: UseDownloadsAudioOptions) {
+export function useDownloadsAudio({
+  kind,
+  initialFilter,
+  onNotify,
+  onNewFileNotify,
+  getAutoSelectPolicy,
+  onFileDeleted,
+}: UseDownloadsAudioOptions) {
   const [files, setFiles] = useState<DownloadedAudioFile[]>([]);
   const [dir, setDir] = useState('');
   const [filter, setFilter] = useState<DownloadsFilterMode>(initialFilter);
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const knownTopFileIdRef = useRef<string | null>(null);
+
+  const removeFileLocal = useCallback((id: string) => {
+    setFiles((prev) => prev.filter((f) => f.id !== id));
+    setSelectedFileId((curr) => (curr === id ? null : curr));
+  }, []);
 
   const refresh = useCallback(
     async (
@@ -57,6 +82,7 @@ export function useDownloadsAudio({ kind, initialFilter, onNotify }: UseDownload
           kind === 'word'
             ? await api.listWordDownloadedAudio({ filter: effectiveFilter })
             : await api.listDownloadedAudio({ filter: effectiveFilter });
+        knownTopFileIdRef.current = res.files[0]?.id ?? null;
         setFiles(res.files);
         setDir(res.dir);
         if (res.error) setError(res.error);
@@ -67,9 +93,17 @@ export function useDownloadsAudio({ kind, initialFilter, onNotify }: UseDownload
               if (preferred) setSelectedFileId(preferred.id);
             }
           } else {
-            // Non-Cambridge word audio folder scan: default to the newest audio file in folder
-            setSelectedFileId(res.files[0]?.id ?? null);
+            // Keep existing valid selection; only auto-select newest if nothing is selected
+            setSelectedFileId((curr) => {
+              if (curr && res.files.some((f) => f.id === curr)) return curr;
+              return res.files[0]?.id ?? null;
+            });
           }
+        } else {
+          // Clear stale selection if the selected example file no longer exists
+          setSelectedFileId((curr) =>
+            curr && res.files.some((f) => f.id === curr) ? curr : null,
+          );
         }
       } catch (err) {
         setError(
@@ -94,8 +128,8 @@ export function useDownloadsAudio({ kind, initialFilter, onNotify }: UseDownload
         } else {
           await api.deleteDownloadedAudio(id);
         }
-        setFiles((prev) => prev.filter((f) => f.id !== id));
-        setSelectedFileId((curr) => (curr === id ? null : curr));
+        removeFileLocal(id);
+        onFileDeleted?.(id);
         onNotify(
           kind === 'word'
             ? 'Đã xóa file âm thanh từ vựng khỏi thư mục.'
@@ -106,18 +140,42 @@ export function useDownloadsAudio({ kind, initialFilter, onNotify }: UseDownload
         onNotify(err instanceof Error ? err.message : 'Không xóa được file.', 'error');
       }
     },
-    [kind, onNotify],
+    [kind, onFileDeleted, onNotify, removeFileLocal],
   );
 
   const handleSseScan = useCallback(
     (scan: DownloadsScanResponse) => {
+      const newest = scan.files[0] ?? null;
+      const isBrandNew = Boolean(newest && newest.id !== knownTopFileIdRef.current);
+
       if (kind === 'example') {
         setDir(scan.dir);
         setError(scan.error ?? null);
         if (scan.filterMode === filter) {
+          knownTopFileIdRef.current = newest?.id ?? null;
           setFiles(scan.files);
-          if (scan.files[0]) {
-            onNotify(`Phát hiện audio mới: ${scan.files[0].filename}`, 'info');
+          if (newest) {
+            const policy = getAutoSelectPolicy?.(newest.id, isBrandNew) ?? 'skip';
+            if (policy === 'force') {
+              setSelectedFileId(newest.id);
+            } else if (policy === 'if_empty') {
+              setSelectedFileId((curr) =>
+                curr && scan.files.some((f) => f.id === curr) ? curr : newest.id,
+              );
+            } else {
+              setSelectedFileId((curr) =>
+                curr && scan.files.some((f) => f.id === curr) ? curr : null,
+              );
+            }
+            if (isBrandNew) {
+              if (onNewFileNotify) {
+                onNewFileNotify(newest.filename, 'example');
+              } else {
+                onNotify(`Phát hiện audio mới: ${newest.filename}`, 'info');
+              }
+            }
+          } else {
+            setSelectedFileId(null);
           }
         } else {
           void refresh(filter);
@@ -135,6 +193,7 @@ export function useDownloadsAudio({ kind, initialFilter, onNotify }: UseDownload
       }
 
       if (scan.filterMode === filter) {
+        knownTopFileIdRef.current = newest?.id ?? null;
         setDir(scan.dir);
         setError(scan.error ?? null);
         setFiles(scan.files);
@@ -149,12 +208,28 @@ export function useDownloadsAudio({ kind, initialFilter, onNotify }: UseDownload
               return findPreferredUsAudio(scan.files)?.id ?? scan.files[0]?.id ?? null;
             });
           }
+        } else if (newest) {
+          const policy = getAutoSelectPolicy?.(newest.id, isBrandNew) ?? 'if_empty';
+          if (policy === 'force') {
+            setSelectedFileId(newest.id);
+          } else if (policy === 'if_empty') {
+            setSelectedFileId((curr) =>
+              curr && scan.files.some((f) => f.id === curr) ? curr : newest.id,
+            );
+          } else {
+            setSelectedFileId((curr) =>
+              curr && scan.files.some((f) => f.id === curr) ? curr : null,
+            );
+          }
         } else {
-          // Non-Cambridge word audio folder scan: automatically select the newest audio file
-          setSelectedFileId(scan.files[0]?.id ?? null);
+          setSelectedFileId(null);
         }
-        if (scan.files[0]) {
-          onNotify(`Phát hiện audio từ vựng mới: ${scan.files[0].filename}`, 'info');
+        if (newest && isBrandNew) {
+          if (onNewFileNotify) {
+            onNewFileNotify(newest.filename, 'word');
+          } else {
+            onNotify(`Phát hiện audio từ vựng mới: ${newest.filename}`, 'info');
+          }
         }
       } else if (scan.filterMode !== 'cambridge_audio' && filter !== 'cambridge_audio') {
         setDir(scan.dir);
@@ -162,7 +237,7 @@ export function useDownloadsAudio({ kind, initialFilter, onNotify }: UseDownload
         void refresh(filter);
       }
     },
-    [filter, kind, onNotify, refresh],
+    [filter, getAutoSelectPolicy, kind, onNewFileNotify, onNotify, refresh],
   );
 
   const clearSelection = useCallback((alsoClearFiles = false) => {
@@ -185,6 +260,7 @@ export function useDownloadsAudio({ kind, initialFilter, onNotify }: UseDownload
     error,
     refresh,
     deleteFile,
+    removeFileLocal,
     handleSseScan,
     clearSelection,
   };

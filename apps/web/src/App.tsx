@@ -97,17 +97,95 @@ export function App() {
   const autoEdgeWordSeqRef = useRef(0);
   const autoEdgeExampleSeqRef = useRef(0);
 
+  // Track which slot ("word" vs "example") recently clicked "Mở & Điền ElevenLabs"
+  // so newly downloaded files in a shared Downloads folder auto-select into the intended slot.
+  const lastElevenLabsIntentRef = useRef<{ kind: 'word' | 'example'; at: number } | null>(null);
+  const lastDownloadToastRef = useRef<{ filename: string; at: number } | null>(null);
+  const syncDeleteWordRef = useRef<(id: string) => void>(() => {});
+  const syncDeleteExampleRef = useRef<(id: string) => void>(() => {});
+
+  const notifyNewDownloadFile = useCallback(
+    (filename: string, kind: 'example' | 'word') => {
+      const now = Date.now();
+      const prev = lastDownloadToastRef.current;
+      if (prev && prev.filename === filename && now - prev.at < 1600) {
+        return;
+      }
+      lastDownloadToastRef.current = { filename, at: now };
+      showToast(
+        kind === 'word'
+          ? `Phát hiện audio từ vựng mới: ${filename}`
+          : `Phát hiện audio mới: ${filename}`,
+        'info',
+      );
+    },
+    [showToast],
+  );
+
+  const getWordAutoSelectPolicy = useCallback(
+    (_newestFileId: string, isBrandNewFile: boolean): 'force' | 'if_empty' | 'skip' => {
+      const intent = lastElevenLabsIntentRef.current;
+      const isFreshIntent = Boolean(intent && Date.now() - intent.at < 5 * 60 * 1000);
+      if (isBrandNewFile && isFreshIntent) {
+        if (intent?.kind === 'word') {
+          lastElevenLabsIntentRef.current = null;
+          return 'force';
+        }
+        if (intent?.kind === 'example') {
+          return 'skip';
+        }
+      }
+      return 'if_empty';
+    },
+    [],
+  );
+
+  const getExampleAutoSelectPolicy = useCallback(
+    (_newestFileId: string, isBrandNewFile: boolean): 'force' | 'if_empty' | 'skip' => {
+      const intent = lastElevenLabsIntentRef.current;
+      const isFreshIntent = Boolean(intent && Date.now() - intent.at < 5 * 60 * 1000);
+      if (isBrandNewFile && isFreshIntent && intent?.kind === 'example') {
+        lastElevenLabsIntentRef.current = null;
+        return 'force';
+      }
+      return 'skip';
+    },
+    [],
+  );
+
   // Reusable download folder scanners
   const wordDownloads = useDownloadsAudio({
     kind: 'word',
     initialFilter: 'cambridge_audio',
     onNotify: showToast,
+    onNewFileNotify: notifyNewDownloadFile,
+    getAutoSelectPolicy: getWordAutoSelectPolicy,
+    onFileDeleted: (id) => syncDeleteExampleRef.current(id),
   });
   const exampleDownloads = useDownloadsAudio({
     kind: 'example',
     initialFilter: 'elevenlabs_only',
     onNotify: showToast,
+    onNewFileNotify: notifyNewDownloadFile,
+    getAutoSelectPolicy: getExampleAutoSelectPolicy,
+    onFileDeleted: (id) => syncDeleteWordRef.current(id),
   });
+
+  const sharesSameDownloadsFolder = Boolean(
+    settings.wordAudioSource === 'folder_scan' &&
+      settings.exampleAudioSource === 'elevenlabs_downloads' &&
+      wordDownloads.filter !== 'cambridge_audio' &&
+      wordDownloads.dir.trim() &&
+      exampleDownloads.dir.trim() &&
+      wordDownloads.dir.trim().toLowerCase() === exampleDownloads.dir.trim().toLowerCase(),
+  );
+
+  syncDeleteWordRef.current = (id: string) => {
+    if (sharesSameDownloadsFolder) wordDownloads.removeFileLocal(id);
+  };
+  syncDeleteExampleRef.current = (id: string) => {
+    if (sharesSameDownloadsFolder) exampleDownloads.removeFileLocal(id);
+  };
 
   // Extension background auto-sync state machine
   const {
@@ -240,6 +318,12 @@ export function App() {
             triggerDictAutoSync('oxford', clean, res.secondaryUrl || '', refresh);
           }
         } else if (lookupLang === 'zh') {
+          if (languageHasField(lookupLang, 'synonyms')) {
+            draft.setField('synonyms', res.synonyms?.length ? res.synonyms.join(', ') : '');
+          }
+          if (languageHasField(lookupLang, 'antonyms')) {
+            draft.setField('antonyms', res.antonyms?.length ? res.antonyms.join(', ') : '');
+          }
           const hasHanziiEntries = res.entries.some((e) => e.sourceId === 'hanzii');
           if (!hasHanziiEntries) {
             triggerDictAutoSync('hanzii', clean, res.primaryUrl, refresh);
@@ -769,7 +853,7 @@ export function App() {
       const defLines = next
         .map((s) => (isHanziiViSense(s.id) ? s.explanation || '' : s.text))
         .filter(Boolean);
-      draft.setField('wordVi', viLines.join('\n'));
+      draft.setField('wordVi', viLines.join('; '));
       draft.setField('definition', defLines.join('\n'));
     } else {
       draft.setField('definition', next.map((s) => s.text).join('\n'));
@@ -937,11 +1021,15 @@ export function App() {
     window.open(targetUrl, 'ass_elevenlabs');
   };
 
-  const handleOpenElevenLabsWithWord = () =>
-    openElevenLabsHandoff(draft.fields.word, 'từ vựng');
+  const handleOpenElevenLabsWithWord = () => {
+    lastElevenLabsIntentRef.current = { kind: 'word', at: Date.now() };
+    return openElevenLabsHandoff(draft.fields.word, 'từ vựng');
+  };
 
-  const handleOpenElevenLabsWithText = () =>
-    openElevenLabsHandoff(draft.fields.exampleEn, 'câu ví dụ');
+  const handleOpenElevenLabsWithText = () => {
+    lastElevenLabsIntentRef.current = { kind: 'example', at: Date.now() };
+    return openElevenLabsHandoff(draft.fields.exampleEn, 'câu ví dụ');
+  };
 
   const handleLoadFallbackDictionary = async () => {
     const clean = draft.fields.word.trim();
@@ -1063,16 +1151,22 @@ export function App() {
         keepExistingExampleAudio: false,
       });
 
-      if (exampleDownloads.selectedFileId && settings.elevenlabsDownloads.deleteSourceAfterSave) {
+      const deletedExampleSource = Boolean(
+        exampleDownloads.selectedFileId && settings.elevenlabsDownloads.deleteSourceAfterSave,
+      );
+      const deletedWordSource = Boolean(
+        isWordFolderMode &&
+          wordDownloads.filter !== 'cambridge_audio' &&
+          wordDownloads.selectedFileId &&
+          settings.wordAudioDownloads.deleteSourceAfterSave,
+      );
+
+      if (deletedExampleSource || (sharesSameDownloadsFolder && deletedWordSource)) {
         void exampleDownloads.refresh();
       }
       if (isWordFolderMode && wordDownloads.filter === 'cambridge_audio') {
         wordDownloads.clearSelection(true);
-      } else if (
-        isWordFolderMode &&
-        wordDownloads.selectedFileId &&
-        settings.wordAudioDownloads.deleteSourceAfterSave
-      ) {
+      } else if (deletedWordSource || (sharesSameDownloadsFolder && deletedExampleSource)) {
         void wordDownloads.refresh();
       }
 
@@ -1099,6 +1193,7 @@ export function App() {
     settings.exampleAudioSource,
     settings.wordAudioDownloads.deleteSourceAfterSave,
     settings.wordAudioSource,
+    sharesSameDownloadsFolder,
     showToast,
     wordDownloads,
   ]);
@@ -1575,13 +1670,21 @@ export function App() {
                   onToggleSense={handleToggleCambridgeSense}
                   onClearSelectedSenses={handleClearSelectedSenses}
                   onUseExample={(ex, exVi) => {
-                    draft.setField('exampleEn', ex);
+                    const formattedExample = settings.gemini.boldTargetWord
+                      ? autoBoldTargetWordInExample(ex, draft.fields.word, {
+                          lang: activeLang,
+                          pastForms: draft.fields.pastForms,
+                        })
+                      : ex;
+                    draft.setField('exampleEn', formattedExample);
                     triggerFieldFlash('example_en');
-                    if (exVi && exVi.trim()) {
+                    const filledVi = Boolean(visibility.exampleVi && exVi && exVi.trim());
+                    if (filledVi && exVi) {
                       draft.setField('exampleVi', exVi.trim());
+                      triggerFieldFlash('example_vi');
                     }
                     showToast(
-                      `Đã chèn câu ví dụ từ ${activeLangDef.primarySourceLabel} vào ${fieldLabels.exampleEn}${exVi ? ` & ${fieldLabels.exampleVi}` : ''}.`,
+                      `Đã chèn câu ví dụ từ ${activeLangDef.primarySourceLabel} vào ${fieldLabels.exampleEn}${filledVi ? ` & ${fieldLabels.exampleVi}` : ''}.`,
                       'info',
                     );
                   }}

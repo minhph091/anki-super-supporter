@@ -8,10 +8,16 @@
     "apps/web"
   ],
   "scripts": {
+    "build:shared": "npm --workspace @ass/shared run build",
+    "postinstall": "npm run build:shared",
+    "predev": "npm run build:shared",
     "dev": "concurrently -n server,web -c cyan,magenta \"npm --workspace @ass/server run dev\" \"npm --workspace @ass/web run dev\"",
+    "predev:server": "npm run build:shared",
     "dev:server": "npm --workspace @ass/server run dev",
+    "predev:web": "npm run build:shared",
     "dev:web": "npm --workspace @ass/web run dev",
     "build": "npm --workspace @ass/shared run build && npm --workspace @ass/server run build && npm --workspace @ass/web run build",
+    "pretest": "npm run build:shared",
     "test": "npm --workspace @ass/server run test"
   },
   "devDependencies": {

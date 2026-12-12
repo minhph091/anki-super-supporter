@@ -48,7 +48,8 @@ export async function registerDictionaryRoutes(app: FastifyInstance): Promise<vo
         broadcastCambridgeTempAudioList();
       }
 
-      const result = await lookupDictionaryByLang(lang, word);
+      const refresh = req.query.refresh === '1';
+      const result = await lookupDictionaryByLang(lang, word, { refresh });
       if (lang === 'en') {
         setActiveSyncMerge(word, {
           ...(result.oxford?.entries?.length ? { oxford: result.oxford } : {}),

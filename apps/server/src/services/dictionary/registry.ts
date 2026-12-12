@@ -22,8 +22,9 @@ export function getDictionaryProvider(lang: LanguageCode): DictionaryProvider {
 export async function lookupDictionaryByLang(
   lang: LanguageCode,
   word: string,
+  options?: { refresh?: boolean },
 ): Promise<UncachedLookupResponse> {
-  return getDictionaryProvider(lang).lookup(word);
+  return getDictionaryProvider(lang).lookup(word, options);
 }
 
 export async function lookupFallbackByLang(

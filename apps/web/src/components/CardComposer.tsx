@@ -211,6 +211,15 @@ export function CardComposer({
   const section1ExtrasCount =
     Number(visibility.ipa) + Number(visibility.pos) + Number(visibility.hanja);
 
+  const sharesSameDownloadsFolder = Boolean(
+    wordAudioSource === 'folder_scan' &&
+      exampleAudioSource === 'elevenlabs_downloads' &&
+      wordDownloadsSlot.filter !== 'cambridge_audio' &&
+      wordDownloadsSlot.dir.trim() &&
+      exampleDownloadsSlot.dir.trim() &&
+      wordDownloadsSlot.dir.trim().toLowerCase() === exampleDownloadsSlot.dir.trim().toLowerCase(),
+  );
+
   return (
     <div className="space-y-4 lg:col-span-7">
       {/* SECTION 1: Word + Reading/IPA + POS */}
@@ -268,6 +277,27 @@ export function CardComposer({
             <Eraser className="h-4 w-4" />
           </button>
         </div>
+
+        {visibility.wordVi && (
+          <div className="mt-3.5 border-t border-slate-100 pt-3.5">
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+              {fieldLabels.wordVi}
+            </label>
+            <input
+              type="text"
+              placeholder={
+                fieldMetaMap.get('wordVi')?.placeholder || `Nhập ${fieldLabels.wordVi}...`
+              }
+              value={fields.wordVi}
+              onChange={(e) => onChangeField('wordVi', e.target.value)}
+              className={`w-full rounded-xl border px-3 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-indigo-500 focus:ring-3 focus:ring-indigo-500/12 focus:outline-none ${
+                flashField === 'wordVi'
+                  ? 'animate-inbox-flash border-indigo-400'
+                  : 'border-slate-200/90 hover:border-slate-300'
+              }`}
+            />
+          </div>
+        )}
 
         {section1ExtrasCount > 0 && (
           <div
@@ -411,61 +441,6 @@ export function CardComposer({
           />
         )}
 
-        {visibility.wordVi && (
-          <RichExampleInput
-            label={fieldLabels.wordVi}
-            placeholder={
-              fieldMetaMap.get('wordVi')?.placeholder || `Nhập ${fieldLabels.wordVi}...`
-            }
-            value={fields.wordVi}
-            onChange={(v) => onChangeField('wordVi', v)}
-            rows={2}
-            highlighted={flashField === 'wordVi'}
-          />
-        )}
-
-        {(visibility.synonyms || visibility.antonyms) && (
-          <div
-            className={`grid gap-3.5 ${
-              visibility.synonyms && visibility.antonyms ? 'md:grid-cols-2' : 'grid-cols-1'
-            }`}
-          >
-            {visibility.synonyms && (
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  {fieldLabels.synonyms}
-                </label>
-                <input
-                  type="text"
-                  placeholder={
-                    fieldMetaMap.get('synonyms')?.placeholder || `Nhập ${fieldLabels.synonyms}...`
-                  }
-                  value={fields.synonyms}
-                  onChange={(e) => onChangeField('synonyms', e.target.value)}
-                  className="w-full rounded-xl border border-slate-200/90 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition hover:border-slate-300 focus:border-amber-500 focus:ring-3 focus:ring-amber-500/12 focus:outline-none"
-                />
-              </div>
-            )}
-
-            {visibility.antonyms && (
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  {fieldLabels.antonyms}
-                </label>
-                <input
-                  type="text"
-                  placeholder={
-                    fieldMetaMap.get('antonyms')?.placeholder || `Nhập ${fieldLabels.antonyms}...`
-                  }
-                  value={fields.antonyms}
-                  onChange={(e) => onChangeField('antonyms', e.target.value)}
-                  className="w-full rounded-xl border border-slate-200/90 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition hover:border-slate-300 focus:border-rose-500 focus:ring-3 focus:ring-rose-500/12 focus:outline-none"
-                />
-              </div>
-            )}
-          </div>
-        )}
-
         {(visibility.exampleEn || visibility.exampleVi) && (
           <div
             className={`grid gap-3.5 ${
@@ -574,6 +549,48 @@ export function CardComposer({
               onChange={(e) => onChangeField('typeAnswer', e.target.value)}
               className="w-full rounded-xl border border-slate-200/90 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition hover:border-slate-300 focus:border-indigo-500 focus:ring-3 focus:ring-indigo-500/12 focus:outline-none"
             />
+          </div>
+        )}
+
+        {(visibility.synonyms || visibility.antonyms) && (
+          <div
+            className={`grid gap-3.5 ${
+              visibility.synonyms && visibility.antonyms ? 'md:grid-cols-2' : 'grid-cols-1'
+            }`}
+          >
+            {visibility.synonyms && (
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  {fieldLabels.synonyms}
+                </label>
+                <input
+                  type="text"
+                  placeholder={
+                    fieldMetaMap.get('synonyms')?.placeholder || `Nhập ${fieldLabels.synonyms}...`
+                  }
+                  value={fields.synonyms}
+                  onChange={(e) => onChangeField('synonyms', e.target.value)}
+                  className="w-full rounded-xl border border-slate-200/90 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition hover:border-slate-300 focus:border-amber-500 focus:ring-3 focus:ring-amber-500/12 focus:outline-none"
+                />
+              </div>
+            )}
+
+            {visibility.antonyms && (
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  {fieldLabels.antonyms}
+                </label>
+                <input
+                  type="text"
+                  placeholder={
+                    fieldMetaMap.get('antonyms')?.placeholder || `Nhập ${fieldLabels.antonyms}...`
+                  }
+                  value={fields.antonyms}
+                  onChange={(e) => onChangeField('antonyms', e.target.value)}
+                  className="w-full rounded-xl border border-slate-200/90 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition hover:border-slate-300 focus:border-rose-500 focus:ring-3 focus:ring-rose-500/12 focus:outline-none"
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -713,6 +730,10 @@ export function CardComposer({
                 filterMode={wordDownloadsSlot.filter}
                 files={wordDownloadsSlot.files}
                 selectedFileId={wordDownloadsSlot.selectedFileId}
+                otherSlotSelectedFileId={
+                  sharesSameDownloadsFolder ? exampleDownloadsSlot.selectedFileId : null
+                }
+                otherSlotLabel={sharesSameDownloadsFolder ? fieldLabels.exampleAudio : undefined}
                 existingAnkiAudio={existingWordAudio}
                 loading={wordDownloadsSlot.loading}
                 error={wordDownloadsSlot.error}
@@ -851,11 +872,16 @@ export function CardComposer({
                 sourceLabel={`${fieldLabels.exampleEn}:`}
                 emptySourceText={`Chưa có ${fieldLabels.exampleEn}`}
                 copyButtonLabel="Copy"
+                showDurationSeconds={true}
                 sourceText={cleanTextForTts(fields.exampleEn)}
                 downloadsDir={exampleDownloadsSlot.dir}
                 filterMode={exampleDownloadsSlot.filter}
                 files={exampleDownloadsSlot.files}
                 selectedFileId={exampleDownloadsSlot.selectedFileId}
+                otherSlotSelectedFileId={
+                  sharesSameDownloadsFolder ? wordDownloadsSlot.selectedFileId : null
+                }
+                otherSlotLabel={sharesSameDownloadsFolder ? fieldLabels.wordAudio : undefined}
                 existingAnkiAudio={existingExampleAudio}
                 loading={exampleDownloadsSlot.loading}
                 error={exampleDownloadsSlot.error}

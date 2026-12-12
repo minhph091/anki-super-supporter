@@ -5,6 +5,7 @@ import type {
   DictionaryReadingOption,
   DictionarySenseItem,
 } from '@ass/shared';
+import { lookupHanziiWithPlaywright } from './hanziiPlaywright.js';
 
 const MDBG_HEADERS: Record<string, string> = {
   'User-Agent':
@@ -183,13 +184,39 @@ export async function lookupMdbgFallback(
 
 export async function lookupHanzii(
   rawWord: string,
+  options?: { refresh?: boolean },
 ): Promise<Omit<DictionaryLookupResponse, 'cached'>> {
   const word = rawWord.trim();
   const hanziiUrl = buildHanziiUrl(word);
   const mdbgUrl = buildMdbgUrl(word);
 
-  // Hanzii.net is a client-rendered SPA; return immediately so Studio triggers
-  // Chrome Extension background auto-sync on Hanzii.net without waiting for MDBG.
+  if (!word) {
+    return {
+      lang: 'zh',
+      word,
+      primaryUrl: hanziiUrl,
+      secondaryUrl: mdbgUrl,
+      readings: [],
+      entries: [],
+      oxford: { word, sourceUrl: hanziiUrl, entries: [] },
+      cambridge: { word, sourceUrl: hanziiUrl, entries: [] },
+    };
+  }
+
+  // Primary: Playwright Headless Browser (uses system Edge/Chrome via playwright-core)
+  try {
+    const pwResult = await lookupHanziiWithPlaywright(word, options);
+    if (pwResult.entries.length > 0) {
+      return pwResult;
+    }
+  } catch (err) {
+    console.warn(
+      '[Hanzii Playwright] Fallback to Extension/MDBG:',
+      err instanceof Error ? err.message : String(err),
+    );
+  }
+
+  // Fallback: return empty shell so Studio triggers Chrome Extension background auto-sync
   return {
     lang: 'zh',
     word,

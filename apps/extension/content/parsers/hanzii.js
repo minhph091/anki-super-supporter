@@ -39,14 +39,27 @@
       lines.push(t);
     };
 
-    // 1. Try explicit semantic sub-elements first
+    // 1. Try explicit semantic sub-elements first (Hanzii <example> uses .ex-row > simple-tradition, .ex-phonetic, and a sibling div for Vietnamese)
     const zhEl = clone.querySelector(
-      '.example-zh, .txt-example-zh, [class*="content-zh"], simple-tradition',
+      '.ex-row simple-tradition, simple-tradition, .example-zh, .txt-example-zh, [class*="content-zh"]',
     );
-    const pyEl = clone.querySelector('.example-py, .txt-pinyin, [class*="pinyin"]');
-    const viEl = clone.querySelector(
+    const pyEl = clone.querySelector('.ex-phonetic, .example-py, .txt-pinyin, [class*="pinyin"]');
+    let viEl = clone.querySelector(
       '.example-vi, .txt-mean, .mean-example, [class*="content-vi"]',
     );
+
+    if (!viEl) {
+      const box = clone.querySelector('.box-example') || clone;
+      const siblingDivs = Array.from(box.children).filter((child) => {
+        if (child.classList.contains('ex-row') || child.classList.contains('ex-phonetic')) {
+          return false;
+        }
+        if (zhEl && (child === zhEl || child.contains(zhEl))) return false;
+        if (pyEl && (child === pyEl || child.contains(pyEl))) return false;
+        return cleanText(child.textContent || '').length > 0;
+      });
+      viEl = siblingDivs[siblingDivs.length - 1] || null;
+    }
 
     if (zhEl || pyEl || viEl) {
       if (zhEl) pushLine(zhEl.textContent || '');
@@ -411,7 +424,7 @@
 
         const slide = imgEl.closest('.mean-slide') || imgEl.parentElement?.parentElement;
         const captionRaw = cleanText(
-          slide?.querySelector('.mean-slide-text, [title]')?.getAttribute('title') ||
+          slide?.querySelector('.mean-slide-text, .mean-caption, div[title]')?.getAttribute('title') ||
             imgEl.getAttribute('alt') ||
             '',
         );

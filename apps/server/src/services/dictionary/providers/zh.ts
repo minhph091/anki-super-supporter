@@ -3,6 +3,6 @@ import type { DictionaryProvider } from './types.js';
 
 export const zhDictionaryProvider: DictionaryProvider = {
   lang: 'zh',
-  lookup: (word) => lookupHanzii(word),
+  lookup: (word, options) => lookupHanzii(word, options),
   lookupFallback: (word) => lookupMdbgFallback(word),
 };

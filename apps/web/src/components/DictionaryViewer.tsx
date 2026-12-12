@@ -642,67 +642,6 @@ export function DictionaryViewer({
               </div>
             )}
 
-            {lookup?.images && lookup.images.length > 0 && onSelectImage && (
-              <section className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-3">
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
-                    <ImageIcon className="h-3.5 w-3.5 text-amber-600" />
-                    Hình ảnh minh họa ({lookup.images.length})
-                  </div>
-                  <span className="text-[10px] font-medium text-amber-700/80">
-                    Click để chọn làm ảnh thẻ
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                  {lookup.images.map((img) => {
-                    const isPicked = selectedImageUrl === img.url;
-                    const isLoadingThis = selectingImageUrl === img.url;
-                    return (
-                      <button
-                        key={img.id}
-                        type="button"
-                        disabled={Boolean(selectingImageUrl)}
-                        onClick={() => onSelectImage(img)}
-                        title={img.label || 'Click để chọn ảnh minh họa này cho thẻ Anki'}
-                        className={`group relative aspect-square overflow-hidden rounded-lg border bg-white transition ${
-                          isPicked
-                            ? 'border-indigo-500 ring-2 ring-indigo-500/25'
-                            : 'border-slate-200 hover:border-amber-400 hover:shadow-xs'
-                        }`}
-                      >
-                        <img
-                          src={img.url}
-                          alt={img.label || word}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          className={`h-full w-full transition group-hover:scale-105 ${
-                            /\.svg(\?|$)/i.test(img.url) || /tranh vẽ/i.test(img.label || '')
-                              ? 'object-contain p-1.5'
-                              : 'object-cover'
-                          }`}
-                        />
-                        {isLoadingThis && (
-                          <div className="absolute inset-0 flex items-center justify-center bg-slate-900/40">
-                            <Loader2 className="h-5 w-5 animate-spin text-white" />
-                          </div>
-                        )}
-                        {isPicked && !isLoadingThis && (
-                          <span className="absolute top-1 right-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-white shadow-xs">
-                            <Check className="h-3 w-3" />
-                          </span>
-                        )}
-                        {img.label && (
-                          <span className="absolute inset-x-0 bottom-0 truncate bg-slate-900/65 px-1.5 py-0.5 text-[10px] font-medium text-white">
-                            {img.label}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-
             {((lookup?.synonyms && lookup.synonyms.length > 0) ||
               (lookup?.antonyms && lookup.antonyms.length > 0)) && (
               <section className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
@@ -941,7 +880,7 @@ export function DictionaryViewer({
                                                   </p>
                                                 )}
                                                 {zhParts.vi && (
-                                                  <p className="text-[11px] italic text-slate-500">
+                                                  <p className="text-xs leading-snug text-slate-600">
                                                     {zhParts.vi}
                                                   </p>
                                                 )}
@@ -989,6 +928,67 @@ export function DictionaryViewer({
                 </section>
               );
             })}
+
+            {lookup?.images && lookup.images.length > 0 && onSelectImage && (
+              <section className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-3">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
+                    <ImageIcon className="h-3.5 w-3.5 text-amber-600" />
+                    Hình ảnh minh họa ({lookup.images.length})
+                  </div>
+                  <span className="text-[10px] font-medium text-amber-700/80">
+                    Click để chọn làm ảnh thẻ
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                  {lookup.images.map((img) => {
+                    const isPicked = selectedImageUrl === img.url;
+                    const isLoadingThis = selectingImageUrl === img.url;
+                    return (
+                      <button
+                        key={img.id}
+                        type="button"
+                        disabled={Boolean(selectingImageUrl)}
+                        onClick={() => onSelectImage(img)}
+                        title={img.label || 'Click để chọn ảnh minh họa này cho thẻ Anki'}
+                        className={`group relative aspect-square overflow-hidden rounded-lg border bg-white transition ${
+                          isPicked
+                            ? 'border-indigo-500 ring-2 ring-indigo-500/25'
+                            : 'border-slate-200 hover:border-amber-400 hover:shadow-xs'
+                        }`}
+                      >
+                        <img
+                          src={img.url}
+                          alt={img.label || word}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          className={`h-full w-full transition group-hover:scale-105 ${
+                            /\.svg(\?|$)/i.test(img.url) || /tranh vẽ/i.test(img.label || '')
+                              ? 'object-contain p-1.5'
+                              : 'object-cover'
+                          }`}
+                        />
+                        {isLoadingThis && (
+                          <div className="absolute inset-0 flex items-center justify-center bg-slate-900/40">
+                            <Loader2 className="h-5 w-5 animate-spin text-white" />
+                          </div>
+                        )}
+                        {isPicked && !isLoadingThis && (
+                          <span className="absolute top-1 right-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-white shadow-xs">
+                            <Check className="h-3 w-3" />
+                          </span>
+                        )}
+                        {img.label && (
+                          <span className="absolute inset-x-0 bottom-0 truncate bg-slate-900/65 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                            {img.label}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
           </div>
         )}
       </div>

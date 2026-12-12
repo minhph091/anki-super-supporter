@@ -22,8 +22,39 @@ const clipboardWatcher = new ClipboardImageWatcher();
 let periodicCleanupTimer: ReturnType<typeof setInterval> | null = null;
 const CLEANUP_INTERVAL_MS = 1000 * 60 * 5; // Every 5 minutes
 
+function normalizeDirKey(dir: string): string {
+  const trimmed = (dir || '').trim();
+  if (!trimmed) return '';
+  const resolved = path.resolve(trimmed);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+function broadcastWordFolderScan(): void {
+  const latest = loadSettings();
+  if (latest.wordAudioSource !== 'folder_scan') return;
+  // Never scan the general Downloads folder with 'cambridge_audio' filter!
+  // Cambridge word audios live exclusively in TMP_CAMBRIDGE_AUDIO_DIR and are broadcast by syncBuffer.ts.
+  const folderFilterMode =
+    latest.wordAudioDownloads.filterMode === 'cambridge_audio'
+      ? 'all_audio'
+      : latest.wordAudioDownloads.filterMode;
+  const scan = scanDownloadsAudio(latest.wordAudioDownloads.downloadsDir, {
+    filterMode: folderFilterMode,
+    maxFiles: latest.wordAudioDownloads.maxFiles,
+    urlPrefix: '/api/word-downloads/audio',
+  });
+  broadcastWordDownloadsUpdated(scan);
+}
+
 export function syncDownloadsWatcher(): void {
   const s = loadSettings();
+  const exampleDirKey = normalizeDirKey(s.elevenlabsDownloads.downloadsDir);
+  const wordDirKey = normalizeDirKey(s.wordAudioDownloads.downloadsDir);
+  const sharesSameFolder =
+    s.wordAudioSource === 'folder_scan' &&
+    Boolean(exampleDirKey) &&
+    exampleDirKey === wordDirKey;
+
   downloadsWatcher.start(s.elevenlabsDownloads.downloadsDir, () => {
     const latest = loadSettings();
     const scan = scanDownloadsAudio(latest.elevenlabsDownloads.downloadsDir, {
@@ -32,23 +63,21 @@ export function syncDownloadsWatcher(): void {
       urlPrefix: '/api/downloads/audio',
     });
     broadcastDownloadsUpdated(scan);
+
+    const latestExampleKey = normalizeDirKey(latest.elevenlabsDownloads.downloadsDir);
+    const latestWordKey = normalizeDirKey(latest.wordAudioDownloads.downloadsDir);
+    if (
+      latest.wordAudioSource === 'folder_scan' &&
+      Boolean(latestExampleKey) &&
+      latestExampleKey === latestWordKey
+    ) {
+      broadcastWordFolderScan();
+    }
   });
 
-  if (s.wordAudioSource === 'folder_scan') {
+  if (s.wordAudioSource === 'folder_scan' && !sharesSameFolder) {
     wordDownloadsWatcher.start(s.wordAudioDownloads.downloadsDir, () => {
-      const latest = loadSettings();
-      // Never scan the general Downloads folder with 'cambridge_audio' filter!
-      // Cambridge word audios live exclusively in TMP_CAMBRIDGE_AUDIO_DIR and are broadcast by syncBuffer.ts.
-      const folderFilterMode =
-        latest.wordAudioDownloads.filterMode === 'cambridge_audio'
-          ? 'all_audio'
-          : latest.wordAudioDownloads.filterMode;
-      const scan = scanDownloadsAudio(latest.wordAudioDownloads.downloadsDir, {
-        filterMode: folderFilterMode,
-        maxFiles: latest.wordAudioDownloads.maxFiles,
-        urlPrefix: '/api/word-downloads/audio',
-      });
-      broadcastWordDownloadsUpdated(scan);
+      broadcastWordFolderScan();
     });
   } else {
     wordDownloadsWatcher.stop();
