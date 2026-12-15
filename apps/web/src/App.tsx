@@ -99,7 +99,13 @@ export function App() {
 
   // Track which slot ("word" vs "example") recently clicked "Mở & Điền ElevenLabs"
   // so newly downloaded files in a shared Downloads folder auto-select into the intended slot.
-  const lastElevenLabsIntentRef = useRef<{ kind: 'word' | 'example'; at: number } | null>(null);
+  // Keep `claimedFileId` so when both SSE channels fire back-to-back for the same new file,
+  // the sibling slot knows the file was already claimed and skips it.
+  const lastElevenLabsIntentRef = useRef<{
+    kind: 'word' | 'example';
+    at: number;
+    claimedFileId?: string;
+  } | null>(null);
   const lastDownloadToastRef = useRef<{ filename: string; at: number } | null>(null);
   const syncDeleteWordRef = useRef<(id: string) => void>(() => {});
   const syncDeleteExampleRef = useRef<(id: string) => void>(() => {});
@@ -123,16 +129,18 @@ export function App() {
   );
 
   const getWordAutoSelectPolicy = useCallback(
-    (_newestFileId: string, isBrandNewFile: boolean): 'force' | 'if_empty' | 'skip' => {
+    (newestFileId: string, isBrandNewFile: boolean): 'force' | 'if_empty' | 'skip' => {
+      if (!isBrandNewFile) return 'skip';
       const intent = lastElevenLabsIntentRef.current;
       const isFreshIntent = Boolean(intent && Date.now() - intent.at < 5 * 60 * 1000);
-      if (isBrandNewFile && isFreshIntent) {
-        if (intent?.kind === 'word') {
-          lastElevenLabsIntentRef.current = null;
-          return 'force';
-        }
-        if (intent?.kind === 'example') {
+      if (isFreshIntent && intent) {
+        // Already claimed by Example Audio on the sibling SSE channel 1ms earlier
+        if (intent.kind === 'example' && (!intent.claimedFileId || intent.claimedFileId === newestFileId)) {
           return 'skip';
+        }
+        if (intent.kind === 'word' && (!intent.claimedFileId || intent.claimedFileId === newestFileId)) {
+          intent.claimedFileId = newestFileId;
+          return 'force';
         }
       }
       return 'if_empty';
@@ -141,12 +149,18 @@ export function App() {
   );
 
   const getExampleAutoSelectPolicy = useCallback(
-    (_newestFileId: string, isBrandNewFile: boolean): 'force' | 'if_empty' | 'skip' => {
+    (newestFileId: string, isBrandNewFile: boolean): 'force' | 'if_empty' | 'skip' => {
+      if (!isBrandNewFile) return 'skip';
       const intent = lastElevenLabsIntentRef.current;
       const isFreshIntent = Boolean(intent && Date.now() - intent.at < 5 * 60 * 1000);
-      if (isBrandNewFile && isFreshIntent && intent?.kind === 'example') {
-        lastElevenLabsIntentRef.current = null;
-        return 'force';
+      if (isFreshIntent && intent) {
+        if (intent.kind === 'word' && (!intent.claimedFileId || intent.claimedFileId === newestFileId)) {
+          return 'skip';
+        }
+        if (intent.kind === 'example' && (!intent.claimedFileId || intent.claimedFileId === newestFileId)) {
+          intent.claimedFileId = newestFileId;
+          return 'force';
+        }
       }
       return 'skip';
     },

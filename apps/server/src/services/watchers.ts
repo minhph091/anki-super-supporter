@@ -4,7 +4,11 @@ import {
   loadSettings,
   saveTempImage,
 } from '../store.js';
-import { DownloadsFolderWatcher, scanDownloadsAudio } from './downloadsScanner.js';
+import {
+  DownloadsFolderWatcher,
+  getDefaultDownloadsDir,
+  scanDownloadsAudio,
+} from './downloadsScanner.js';
 import { ClipboardImageWatcher } from './clipboardWatcher.js';
 import { compressImageAdaptive } from './imageCompressor.js';
 import {
@@ -23,9 +27,8 @@ let periodicCleanupTimer: ReturnType<typeof setInterval> | null = null;
 const CLEANUP_INTERVAL_MS = 1000 * 60 * 5; // Every 5 minutes
 
 function normalizeDirKey(dir: string): string {
-  const trimmed = (dir || '').trim();
-  if (!trimmed) return '';
-  const resolved = path.resolve(trimmed);
+  const effective = (dir || '').trim() || getDefaultDownloadsDir();
+  const resolved = path.resolve(effective);
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 

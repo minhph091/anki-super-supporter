@@ -93,11 +93,10 @@ export function useDownloadsAudio({
               if (preferred) setSelectedFileId(preferred.id);
             }
           } else {
-            // Keep existing valid selection; only auto-select newest if nothing is selected
-            setSelectedFileId((curr) => {
-              if (curr && res.files.some((f) => f.id === curr)) return curr;
-              return res.files[0]?.id ?? null;
-            });
+            // Keep existing valid selection; do not blindly pre-select an old leftover file on refresh
+            setSelectedFileId((curr) =>
+              curr && res.files.some((f) => f.id === curr) ? curr : null,
+            );
           }
         } else {
           // Clear stale selection if the selected example file no longer exists
