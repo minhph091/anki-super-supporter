@@ -51,6 +51,44 @@
       return;
     }
 
+    if (data.type === 'ASS_WEB_OPEN_ELEVENLABS') {
+      try {
+        chrome.runtime.sendMessage(
+          {
+            type: 'ASS_OPEN_ELEVENLABS_TAB',
+            url: data.url,
+            id: data.id,
+            text: data.text,
+            label: data.label,
+          },
+          (res) => {
+            const err = chrome.runtime.lastError?.message;
+            window.postMessage(
+              {
+                type: 'ASS_WEB_OPEN_ELEVENLABS_RESULT',
+                requestId: data.requestId,
+                ok: !err && Boolean(res?.ok),
+                reused: Boolean(res?.reused),
+                error: err || res?.error,
+              },
+              '*',
+            );
+          },
+        );
+      } catch (err) {
+        window.postMessage(
+          {
+            type: 'ASS_WEB_OPEN_ELEVENLABS_RESULT',
+            requestId: data.requestId,
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          },
+          '*',
+        );
+      }
+      return;
+    }
+
     if (
       data.type !== 'ASS_WEB_AUTO_SYNC_CAMBRIDGE' &&
       data.type !== 'ASS_WEB_AUTO_SYNC_OXFORD' &&

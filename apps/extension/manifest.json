@@ -12,7 +12,8 @@
   "host_permissions": [
     "http://127.0.0.1/*",
     "http://localhost/*",
-    "https://dictionary.cambridge.org/*"
+    "https://dictionary.cambridge.org/*",
+    "https://elevenlabs.io/*"
   ],
   "background": {
     "service_worker": "background.js"
