@@ -677,71 +677,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.type === 'ASS_GET_ELEVENLABS_HANDOFF') {
-    const senderTabId = sender.tab?.id || null;
     getConfig()
       .then(async (cfg) => {
-        if (
-          cachedElevenLabsHandoff?.targetTabId &&
-          senderTabId &&
-          senderTabId !== cachedElevenLabsHandoff.targetTabId &&
-          Date.now() - cachedElevenLabsHandoff.targetAssignedAt < 15000
-        ) {
-          const targetStillOpen = await chrome.tabs
-            .get(cachedElevenLabsHandoff.targetTabId)
-            .catch(() => null);
-          if (targetStillOpen) {
-            sendResponse({ ok: true, data: { pending: false } });
-            return;
-          }
-          cachedElevenLabsHandoff.targetTabId = null;
-        }
-
         const baseUrl = cfg.serverUrl.replace(/\/+$/, '');
         const r = await fetch(`${baseUrl}/api/handoff/elevenlabs?t=${Date.now()}`, {
           cache: 'no-store',
         });
         const data = await r.json();
-        if (r.ok && data?.pending && data?.id && data?.text) {
-          const prevTargetTabId =
-            cachedElevenLabsHandoff?.id === data.id ? cachedElevenLabsHandoff.targetTabId : null;
-          const prevAssignedAt =
-            cachedElevenLabsHandoff?.id === data.id ? cachedElevenLabsHandoff.targetAssignedAt : 0;
-          cachedElevenLabsHandoff = {
-            id: data.id,
-            text: data.text,
-            createdAt: data.createdAt || Date.now(),
-            targetTabId: prevTargetTabId,
-            targetAssignedAt: prevAssignedAt,
-          };
-        } else if (r.ok && !data?.pending) {
-          cachedElevenLabsHandoff = null;
-        }
         sendResponse({ ok: r.ok, data });
       })
-      .catch((err) => {
-        if (
-          cachedElevenLabsHandoff &&
-          Date.now() - cachedElevenLabsHandoff.createdAt <= ELEVENLABS_HANDOFF_TTL_MS
-        ) {
-          sendResponse({
-            ok: true,
-            data: {
-              pending: true,
-              id: cachedElevenLabsHandoff.id,
-              text: cachedElevenLabsHandoff.text,
-            },
-          });
-          return;
-        }
-        sendResponse({ ok: false, error: err.message });
-      });
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
   }
 
   if (message?.type === 'ASS_ACK_ELEVENLABS_HANDOFF') {
-    if (!message.id || cachedElevenLabsHandoff?.id === message.id) {
-      cachedElevenLabsHandoff = null;
-    }
+    cachedElevenLabsHandoff = null;
     postJsonToServer('/api/handoff/elevenlabs/ack', { id: message.id })
       .then((res) => sendResponse({ ok: true, data: res }))
       .catch((err) => sendResponse({ ok: false, error: err.message }));

@@ -36,19 +36,6 @@
     return null;
   }
 
-  function normalizeText(str) {
-    return String(str || '')
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-
-  function readTextboxValue(target) {
-    if (!target?.el) return '';
-    return target.kind === 'textarea'
-      ? target.el.value || ''
-      : target.el.innerText || target.el.textContent || '';
-  }
-
   function fillElevenLabsTextbox(target, text) {
     const { kind, el } = target;
     el.focus();
@@ -72,7 +59,7 @@
         }),
       );
       el.dispatchEvent(new Event('change', { bubbles: true }));
-      return normalizeText(readTextboxValue(target)) === normalizeText(text);
+      return true;
     }
 
     try {
@@ -83,7 +70,7 @@
       sel.addRange(range);
 
       const inserted = document.execCommand('insertText', false, text);
-      if (!inserted || normalizeText(readTextboxValue(target)) !== normalizeText(text)) {
+      if (!inserted) {
         el.textContent = text;
         el.dispatchEvent(
           new InputEvent('input', {
@@ -94,7 +81,7 @@
           }),
         );
       }
-      return normalizeText(readTextboxValue(target)) === normalizeText(text);
+      return true;
     } catch {
       return false;
     }
@@ -103,47 +90,6 @@
   let checking = false;
   let unloading = false;
   let lastAppliedId = '';
-  let userEdited = false;
-  let watchTimers = [];
-
-  function clearWatchTimers() {
-    for (const timerId of watchTimers) {
-      clearTimeout(timerId);
-    }
-    watchTimers = [];
-  }
-
-  function ackHandoff(id) {
-    try {
-      chrome.runtime.sendMessage({ type: 'ASS_ACK_ELEVENLABS_HANDOFF', id });
-    } catch {
-      // ignore if extension context invalidated
-    }
-  }
-
-  function scheduleGuardAndAck(id, text, initialBox) {
-    clearWatchTimers();
-    let acked = false;
-
-    const verify = (shouldAck) => {
-      if (unloading || lastAppliedId !== id || userEdited) return;
-      const currentBox = findElevenLabsTextbox() || initialBox;
-      if (!currentBox) return;
-
-      if (normalizeText(readTextboxValue(currentBox)) !== normalizeText(text)) {
-        fillElevenLabsTextbox(currentBox, text);
-      }
-
-      if (shouldAck && !acked && normalizeText(readTextboxValue(currentBox)) === normalizeText(text)) {
-        acked = true;
-        ackHandoff(id);
-      }
-    };
-
-    watchTimers.push(setTimeout(() => verify(true), 400));
-    watchTimers.push(setTimeout(() => verify(true), 1000));
-    watchTimers.push(setTimeout(() => verify(true), 1800));
-  }
 
   const checkAndFill = () => {
     if (checking || unloading || document.visibilityState !== 'visible') return;
@@ -166,11 +112,12 @@
         const filled = fillElevenLabsTextbox(box, text);
         if (filled) {
           lastAppliedId = id;
-          userEdited = false;
+          try {
+            chrome.runtime.sendMessage({ type: 'ASS_ACK_ELEVENLABS_HANDOFF', id });
+          } catch {
+            // ignore if extension context invalidated
+          }
           ASS.showToast('✓ Đã tự điền câu ví dụ từ AnkiSuperSupporter!', true);
-          scheduleGuardAndAck(id, text, box);
-        } else {
-          setTimeout(checkAndFill, 500);
         }
       });
     } catch {
@@ -178,23 +125,14 @@
     }
   };
 
-  window.addEventListener(
-    'keydown',
-    (e) => {
-      if (e.isTrusted) userEdited = true;
-    },
-    true,
-  );
   window.addEventListener('beforeunload', () => {
     unloading = true;
-    clearWatchTimers();
   });
   window.addEventListener('pagehide', () => {
     unloading = true;
-    clearWatchTimers();
   });
 
-  setTimeout(checkAndFill, 500);
+  setTimeout(checkAndFill, 800);
   window.addEventListener('focus', checkAndFill);
   window.addEventListener('hashchange', checkAndFill);
   document.addEventListener('visibilitychange', checkAndFill);
