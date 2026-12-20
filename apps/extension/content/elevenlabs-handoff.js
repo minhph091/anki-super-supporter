@@ -1,6 +1,7 @@
 (() => {
-  const ASS = window.__ASS__;
-  if (!ASS) return;
+  const showToast = (msg, ok = true) => {
+    window.__ASS__?.showToast?.(msg, ok);
+  };
 
   function findElevenLabsTextbox() {
     const textareas = Array.from(document.querySelectorAll('textarea')).filter((el) => {
@@ -34,6 +35,25 @@
     }
 
     return null;
+  }
+
+  function normalizeText(str) {
+    return String(str || '')
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function hasText(target, expectedText) {
+    const expected = normalizeText(expectedText);
+    if (!expected) return true;
+    if (!target?.el || !target.el.isConnected) return false;
+    const actual = normalizeText(
+      target.kind === 'textarea'
+        ? target.el.value || ''
+        : target.el.innerText || target.el.textContent || '',
+    );
+    return actual.includes(expected);
   }
 
   function fillElevenLabsTextbox(target, text) {
@@ -70,18 +90,20 @@
       sel.addRange(range);
 
       const inserted = document.execCommand('insertText', false, text);
-      if (!inserted) {
-        el.textContent = text;
-        el.dispatchEvent(
-          new InputEvent('input', {
-            bubbles: true,
-            cancelable: true,
-            inputType: 'insertText',
-            data: text,
-          }),
-        );
+      if (inserted) {
+        return true;
       }
-      return true;
+
+      el.textContent = text;
+      el.dispatchEvent(
+        new InputEvent('input', {
+          bubbles: true,
+          cancelable: true,
+          inputType: 'insertText',
+          data: text,
+        }),
+      );
+      return hasText(target, text);
     } catch {
       return false;
     }
@@ -90,6 +112,51 @@
   let checking = false;
   let unloading = false;
   let lastAppliedId = '';
+  let lastFilledEl = null;
+  let userEdited = false;
+  let watchTimers = [];
+
+  function clearWatchTimers() {
+    for (const timerId of watchTimers) {
+      clearTimeout(timerId);
+    }
+    watchTimers = [];
+  }
+
+  function ackHandoff(id) {
+    try {
+      chrome.runtime.sendMessage({ type: 'ASS_ACK_ELEVENLABS_HANDOFF', id });
+    } catch {
+      // ignore if extension context invalidated
+    }
+  }
+
+  function watchAfterFill(id, text) {
+    clearWatchTimers();
+    let acked = false;
+
+    const checkStillApplied = (canAck) => {
+      if (unloading || lastAppliedId !== id || userEdited) return;
+      const currentBox = findElevenLabsTextbox();
+      if (!currentBox) return;
+
+      if (currentBox.el !== lastFilledEl || !hasText(currentBox, text)) {
+        if (fillElevenLabsTextbox(currentBox, text)) {
+          lastFilledEl = currentBox.el;
+        }
+      }
+
+      if (canAck && !acked && hasText(currentBox, text)) {
+        acked = true;
+        ackHandoff(id);
+      }
+    };
+
+    watchTimers.push(setTimeout(() => checkStillApplied(false), 500));
+    watchTimers.push(setTimeout(() => checkStillApplied(true), 1200));
+    watchTimers.push(setTimeout(() => checkStillApplied(true), 2200));
+    watchTimers.push(setTimeout(() => checkStillApplied(true), 3500));
+  }
 
   const checkAndFill = () => {
     if (checking || unloading || document.visibilityState !== 'visible') return;
@@ -112,12 +179,12 @@
         const filled = fillElevenLabsTextbox(box, text);
         if (filled) {
           lastAppliedId = id;
-          try {
-            chrome.runtime.sendMessage({ type: 'ASS_ACK_ELEVENLABS_HANDOFF', id });
-          } catch {
-            // ignore if extension context invalidated
-          }
-          ASS.showToast('✓ Đã tự điền câu ví dụ từ AnkiSuperSupporter!', true);
+          lastFilledEl = box.el;
+          userEdited = false;
+          showToast('✓ Đã tự điền câu ví dụ từ AnkiSuperSupporter!', true);
+          watchAfterFill(id, text);
+        } else {
+          setTimeout(checkAndFill, 500);
         }
       });
     } catch {
@@ -125,11 +192,29 @@
     }
   };
 
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (
+        !e.isTrusted ||
+        ['Shift', 'Control', 'Alt', 'Meta', 'Tab', 'Escape'].includes(e.key)
+      ) {
+        return;
+      }
+      userEdited = true;
+      if (lastAppliedId) {
+        ackHandoff(lastAppliedId);
+      }
+    },
+    true,
+  );
   window.addEventListener('beforeunload', () => {
     unloading = true;
+    clearWatchTimers();
   });
   window.addEventListener('pagehide', () => {
     unloading = true;
+    clearWatchTimers();
   });
 
   setTimeout(checkAndFill, 800);

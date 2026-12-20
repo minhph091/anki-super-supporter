@@ -58,7 +58,7 @@
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://elevenlabs.io/*"],
+      "matches": ["https://elevenlabs.io/*", "https://*.elevenlabs.io/*"],
       "js": ["content/elevenlabs-handoff.js"],
       "run_at": "document_idle"
     }
