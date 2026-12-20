@@ -95,7 +95,7 @@ async function openOrFocusElevenLabsHandoff({ id, text, url }) {
       cachedElevenLabsHandoff.targetAssignedAt = Date.now();
     }
     if (tab.windowId) {
-      await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+      await chrome.windows.update(tab.windowId, { focused: true }).catch(() => { });
     }
     await chrome.tabs.update(tab.id, { active: true });
 
@@ -108,7 +108,7 @@ async function openOrFocusElevenLabsHandoff({ id, text, url }) {
         });
       } catch {
         // Content script wasn't attached (e.g. tab opened prior to extension reload) -> reload once so it attaches
-        await chrome.tabs.reload(tab.id).catch(() => {});
+        await chrome.tabs.reload(tab.id).catch(() => { });
       }
     }
 
@@ -117,7 +117,7 @@ async function openOrFocusElevenLabsHandoff({ id, text, url }) {
 
   const created = await chrome.tabs.create({ url: targetUrl, active: true });
   if (created?.windowId) {
-    await chrome.windows.update(created.windowId, { focused: true }).catch(() => {});
+    await chrome.windows.update(created.windowId, { focused: true }).catch(() => { });
   }
   if (cachedElevenLabsHandoff && created?.id) {
     cachedElevenLabsHandoff.targetTabId = created.id;
@@ -699,7 +699,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const baseUrl = cfg.serverUrl.replace(/\/+$/, '');
         const r = await fetch(`${baseUrl}/api/handoff/elevenlabs?t=${Date.now()}`, {
           cache: 'no-store',
-          headers: { 'Cache-Control': 'no-cache' },
         });
         const data = await r.json();
         if (r.ok && data?.pending && data?.id && data?.text) {
