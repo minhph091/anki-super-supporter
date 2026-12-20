@@ -1009,58 +1009,12 @@ export function App() {
     if (selectedExampleTakeId === id) setSelectedExampleTakeId(null);
   };
 
-  const openElevenLabsTabViaExtension = (payload: {
-    url: string;
-    id?: string;
-    text?: string;
-    label?: string;
-  }): Promise<boolean> => {
-    if (document.documentElement.dataset.assExtAutosync !== '1') {
-      return Promise.resolve(false);
-    }
-    const requestId = `el_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    return new Promise((resolve) => {
-      let settled = false;
-      const done = (ok: boolean) => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(timer);
-        window.removeEventListener('message', onMessage);
-        resolve(ok);
-      };
-      const onMessage = (event: MessageEvent) => {
-        if (event.source !== window) return;
-        const data = event.data as
-          | { type?: string; requestId?: string; ok?: boolean }
-          | undefined;
-        if (data?.type === 'ASS_WEB_OPEN_ELEVENLABS_RESULT' && data.requestId === requestId) {
-          done(Boolean(data.ok));
-        }
-      };
-      const timer = window.setTimeout(() => done(false), 250);
-      window.addEventListener('message', onMessage);
-      window.postMessage(
-        {
-          type: 'ASS_WEB_OPEN_ELEVENLABS',
-          requestId,
-          url: payload.url,
-          id: payload.id,
-          text: payload.text,
-          label: payload.label,
-        },
-        '*',
-      );
-    });
-  };
-
   const openElevenLabsHandoff = async (rawText: string, label: string) => {
     const clean = cleanTextForTts(rawText);
     const targetUrl = 'https://elevenlabs.io/app/speech-synthesis/text-to-speech';
-    let handoffId: string | undefined;
     if (clean) {
       try {
-        const res = await api.sendElevenLabsHandoff(clean, label);
-        handoffId = res.id;
+        await api.sendElevenLabsHandoff(clean);
         showToast(
           `Đã gửi ${label} sang ElevenLabs (Extension sẽ tự điền vào ô nhập).`,
           'success',
@@ -1074,15 +1028,7 @@ export function App() {
         );
       }
     }
-    const openedByExtension = await openElevenLabsTabViaExtension({
-      url: targetUrl,
-      id: handoffId,
-      text: clean,
-      label,
-    });
-    if (!openedByExtension) {
-      window.open(targetUrl, 'ass_elevenlabs');
-    }
+    window.open(targetUrl, 'ass_elevenlabs');
   };
 
   const handleOpenElevenLabsWithWord = () => {
