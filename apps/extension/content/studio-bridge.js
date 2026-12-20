@@ -51,6 +51,44 @@
       return;
     }
 
+    if (data.type === 'ASS_WEB_OPEN_ELEVENLABS') {
+      try {
+        chrome.runtime.sendMessage(
+          {
+            type: 'ASS_OPEN_ELEVENLABS_HANDOFF',
+            requestId: data.requestId,
+            id: data.id || '',
+            text: data.text || '',
+            url: data.url || 'https://elevenlabs.io/app/speech-synthesis/text-to-speech',
+          },
+          (res) => {
+            const err = chrome.runtime.lastError?.message;
+            window.postMessage(
+              {
+                type: 'ASS_WEB_OPEN_ELEVENLABS_RESULT',
+                requestId: data.requestId,
+                ok: !err && Boolean(res?.ok),
+                reusedTab: Boolean(res?.reusedTab),
+                error: err || res?.error,
+              },
+              '*',
+            );
+          },
+        );
+      } catch (err) {
+        window.postMessage(
+          {
+            type: 'ASS_WEB_OPEN_ELEVENLABS_RESULT',
+            requestId: data.requestId,
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          },
+          '*',
+        );
+      }
+      return;
+    }
+
     if (
       data.type !== 'ASS_WEB_AUTO_SYNC_CAMBRIDGE' &&
       data.type !== 'ASS_WEB_AUTO_SYNC_OXFORD' &&

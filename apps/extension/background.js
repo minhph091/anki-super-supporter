@@ -49,6 +49,83 @@ const TARGET_LABELS = {
 
 let autoSyncTimerId = null;
 let activeDictSyncMem = null;
+let cachedElevenLabsHandoff = null;
+const ELEVENLABS_HANDOFF_TTL_MS = 1000 * 60 * 5;
+
+function isElevenLabsTtsUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl || '');
+    if (u.hostname !== 'elevenlabs.io' && !u.hostname.endsWith('.elevenlabs.io')) {
+      return false;
+    }
+    const p = u.pathname.toLowerCase();
+    return p.includes('speech-synthesis') || p.includes('text-to-speech');
+  } catch {
+    return false;
+  }
+}
+
+async function openOrFocusElevenLabsHandoff({ id, text, url }) {
+  const targetUrl = (url || 'https://elevenlabs.io/app/speech-synthesis/text-to-speech').trim();
+  if (!targetUrl.startsWith('https://elevenlabs.io/')) {
+    return { ok: false, error: 'invalid_elevenlabs_url' };
+  }
+
+  const cleanText = (text || '').trim();
+  if (id && cleanText) {
+    cachedElevenLabsHandoff = {
+      id,
+      text: cleanText,
+      createdAt: Date.now(),
+      targetTabId: null,
+      targetAssignedAt: 0,
+    };
+  }
+
+  const tabs = await chrome.tabs.query({ url: ['https://elevenlabs.io/*'] });
+  const ttsTabs = tabs.filter((t) => t.id && isElevenLabsTtsUrl(t.url));
+  ttsTabs.sort(
+    (a, b) => Number(Boolean(b.active)) - Number(Boolean(a.active)) || (b.lastAccessed || 0) - (a.lastAccessed || 0),
+  );
+
+  if (ttsTabs.length > 0) {
+    const tab = ttsTabs[0];
+    if (cachedElevenLabsHandoff && tab.id) {
+      cachedElevenLabsHandoff.targetTabId = tab.id;
+      cachedElevenLabsHandoff.targetAssignedAt = Date.now();
+    }
+    if (tab.windowId) {
+      await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+    }
+    await chrome.tabs.update(tab.id, { active: true });
+
+    if (id && cleanText && tab.id) {
+      try {
+        await chrome.tabs.sendMessage(tab.id, {
+          type: 'ASS_APPLY_ELEVENLABS_HANDOFF',
+          id,
+          text: cleanText,
+        });
+      } catch {
+        // Content script wasn't attached (e.g. tab opened prior to extension reload) -> reload once so it attaches
+        await chrome.tabs.reload(tab.id).catch(() => {});
+      }
+    }
+
+    return { ok: true, reusedTab: true, tabId: tab.id };
+  }
+
+  const created = await chrome.tabs.create({ url: targetUrl, active: true });
+  if (created?.windowId) {
+    await chrome.windows.update(created.windowId, { focused: true }).catch(() => {});
+  }
+  if (cachedElevenLabsHandoff && created?.id) {
+    cachedElevenLabsHandoff.targetTabId = created.id;
+    cachedElevenLabsHandoff.targetAssignedAt = Date.now();
+  }
+
+  return { ok: true, reusedTab: false, tabId: created?.id || null };
+}
 
 async function getConfig() {
   const stored = await chrome.storage.sync.get(DEFAULT_EXT_CONFIG);
@@ -59,7 +136,7 @@ async function getActiveDictSync() {
   if (activeDictSyncMem) {
     if (Date.now() - activeDictSyncMem.createdAt > 120000) {
       activeDictSyncMem = null;
-      chrome.storage.session?.remove?.(AUTO_SYNC_STORAGE_KEY).catch?.(() => {});
+      chrome.storage.session?.remove?.(AUTO_SYNC_STORAGE_KEY).catch?.(() => { });
       return null;
     }
     return activeDictSyncMem;
@@ -100,7 +177,7 @@ function clearAutoSyncTimer() {
 
 function notifyStudioTab(studioTabId, payload) {
   if (!studioTabId) return;
-  chrome.tabs.sendMessage(studioTabId, { type: 'ASS_AUTO_SYNC_STATUS', ...payload }).catch(() => {});
+  chrome.tabs.sendMessage(studioTabId, { type: 'ASS_AUTO_SYNC_STATUS', ...payload }).catch(() => { });
 }
 
 function arrayBufferToBase64Bg(buffer) {
@@ -157,7 +234,7 @@ async function startBackgroundDictSync({ site, word, url, requestId, studioTabId
 
   const prev = await getActiveDictSync();
   if (prev?.tabId && !prev.awaitingUserVerification) {
-    chrome.tabs.remove(prev.tabId).catch(() => {});
+    chrome.tabs.remove(prev.tabId).catch(() => { });
   }
 
   const createdTab = await chrome.tabs.create({
@@ -185,7 +262,7 @@ async function startBackgroundDictSync({ site, word, url, requestId, studioTabId
     const current = await getActiveDictSync();
     if (!current || current.tabId !== job.tabId || current.awaitingUserVerification) return;
     await setActiveDictSync(null);
-    chrome.tabs.remove(job.tabId).catch(() => {});
+    chrome.tabs.remove(job.tabId).catch(() => { });
     notifyStudioTab(job.studioTabId, {
       site: job.site,
       requestId: job.requestId,
@@ -198,6 +275,9 @@ async function startBackgroundDictSync({ site, word, url, requestId, studioTabId
 }
 
 chrome.tabs.onRemoved.addListener(async (closedTabId) => {
+  if (cachedElevenLabsHandoff?.targetTabId === closedTabId) {
+    cachedElevenLabsHandoff.targetTabId = null;
+  }
   const current = await getActiveDictSync();
   if (current && current.tabId === closedTabId) {
     clearAutoSyncTimer();
@@ -235,17 +315,30 @@ function createContextMenus() {
 
 async function reinjectStudioTabs() {
   try {
-    const tabs = await chrome.tabs.query({
+    const studioTabs = await chrome.tabs.query({
       url: ['http://localhost/*', 'http://127.0.0.1/*'],
     });
-    for (const tab of tabs) {
+    for (const tab of studioTabs) {
       if (!tab.id) continue;
       chrome.scripting
         .executeScript({
           target: { tabId: tab.id },
           files: ['content/studio-bridge.js'],
         })
-        .catch(() => {});
+        .catch(() => { });
+    }
+
+    const elevenTabs = await chrome.tabs.query({
+      url: ['https://elevenlabs.io/*'],
+    });
+    for (const tab of elevenTabs) {
+      if (!tab.id) continue;
+      chrome.scripting
+        .executeScript({
+          target: { tabId: tab.id },
+          files: ['content/shared.js', 'content/elevenlabs-handoff.js'],
+        })
+        .catch(() => { });
     }
   } catch {
     // ignore if scripting unavailable
@@ -315,7 +408,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
               ? `✓ Đã gửi vào ${TARGET_LABELS[target]}`
               : `✓ Đã gửi (mở Studio để xem ngay)`,
         })
-        .catch(() => {});
+        .catch(() => { });
     }
   } catch (err) {
     if (tab?.id) {
@@ -325,7 +418,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
           ok: false,
           message: `✗ Không kết nối được AnkiSuperSupporter Server (${err.message})`,
         })
-        .catch(() => {});
+        .catch(() => { });
     }
   }
 });
@@ -442,7 +535,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             status: 'completed',
           });
           setTimeout(() => {
-            chrome.tabs.remove(tabId).catch(() => {});
+            chrome.tabs.remove(tabId).catch(() => { });
           }, 150);
         }
         sendResponse({ ok: true });
@@ -460,7 +553,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           clearAutoSyncTimer();
           if (reason === 'verification') {
             await setActiveDictSync({ ...job, awaitingUserVerification: true });
-            chrome.tabs.update(tabId, { active: true }).catch(() => {});
+            chrome.tabs.update(tabId, { active: true }).catch(() => { });
             notifyStudioTab(job.studioTabId, {
               site: job.site || 'cambridge',
               requestId: job.requestId,
@@ -469,7 +562,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             });
           } else {
             await setActiveDictSync(null);
-            chrome.tabs.remove(tabId).catch(() => {});
+            chrome.tabs.remove(tabId).catch(() => { });
             notifyStudioTab(job.studioTabId, {
               site: job.site || 'cambridge',
               requestId: job.requestId,
@@ -484,19 +577,172 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  if (message?.type === 'ASS_GET_ELEVENLABS_HANDOFF') {
-    getConfig()
-      .then(async (cfg) => {
-        const baseUrl = cfg.serverUrl.replace(/\/+$/, '');
-        const r = await fetch(`${baseUrl}/api/handoff/elevenlabs`);
-        const data = await r.json();
-        sendResponse({ ok: r.ok, data });
+  if (message?.type === 'ASS_OPEN_ELEVENLABS_TAB') {
+    const targetUrl =
+      message.url || 'https://elevenlabs.io/app/speech-synthesis/text-to-speech';
+    chrome.tabs
+      .query({ url: ['https://elevenlabs.io/app/speech-synthesis/text-to-speech*'] })
+      .then(async (tabs) => {
+        const existing = tabs.find((t) => Boolean(t.id));
+        if (existing?.id) {
+          await chrome.tabs.update(existing.id, { active: true });
+          if (existing.windowId) {
+            await chrome.windows.update(existing.windowId, { focused: true }).catch(() => { });
+          }
+          try {
+            await chrome.tabs.sendMessage(existing.id, {
+              type: 'ASS_APPLY_ELEVENLABS_HANDOFF',
+              id: message.id || '',
+              text: message.text || '',
+              label: message.label || '',
+            });
+          } catch {
+            // Content script not attached (e.g. tab opened before extension reload) -> reload to attach
+            await chrome.tabs.reload(existing.id).catch(() => { });
+          }
+          sendResponse({ ok: true, reused: true, tabId: existing.id });
+          return;
+        }
+        const created = await chrome.tabs.create({ url: targetUrl, active: true });
+        sendResponse({ ok: true, reused: false, tabId: created?.id });
       })
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
   }
 
+  if (message?.type === 'ASS_OPEN_ELEVENLABS_TAB') {
+    const targetUrl =
+      message.url || 'https://elevenlabs.io/app/speech-synthesis/text-to-speech';
+    chrome.tabs
+      .query({ url: ['https://elevenlabs.io/*'] })
+      .then(async (tabs) => {
+        const candidates = tabs.filter((t) => Boolean(t.id));
+        const scoreTab = (t) => {
+          const u = (t.url || '').toLowerCase();
+          if (u.includes('/text-to-speech') || u.includes('/speech-synthesis')) return 3;
+          if (u.includes('elevenlabs.io/app')) return 2;
+          return 0;
+        };
+        candidates.sort((a, b) => {
+          const diff = scoreTab(b) - scoreTab(a);
+          if (diff !== 0) return diff;
+          return (b.lastAccessed || 0) - (a.lastAccessed || 0);
+        });
+
+        const existing = candidates.find((t) => scoreTab(t) > 0);
+        if (existing?.id) {
+          await chrome.tabs.update(existing.id, { active: true });
+          if (existing.windowId) {
+            await chrome.windows.update(existing.windowId, { focused: true }).catch(() => { });
+          }
+          const applyMsg = {
+            type: 'ASS_APPLY_ELEVENLABS_HANDOFF',
+            id: message.id || '',
+            text: message.text || '',
+            label: message.label || '',
+          };
+          try {
+            await chrome.tabs.sendMessage(existing.id, applyMsg);
+          } catch {
+            try {
+              await chrome.scripting.executeScript({
+                target: { tabId: existing.id },
+                files: ['content/shared.js', 'content/elevenlabs-handoff.js'],
+              });
+              await chrome.tabs.sendMessage(existing.id, applyMsg);
+            } catch {
+              await chrome.tabs.reload(existing.id).catch(() => { });
+            }
+          }
+          sendResponse({ ok: true, reused: true, tabId: existing.id });
+          return;
+        }
+
+        const created = await chrome.tabs.create({ url: targetUrl, active: true });
+        sendResponse({ ok: true, reused: false, tabId: created?.id });
+      })
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (message?.type === 'ASS_OPEN_ELEVENLABS_HANDOFF') {
+    openOrFocusElevenLabsHandoff({
+      id: message.id,
+      text: message.text,
+      url: message.url,
+    })
+      .then((res) => sendResponse(res))
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
+  if (message?.type === 'ASS_GET_ELEVENLABS_HANDOFF') {
+    const senderTabId = sender.tab?.id || null;
+    getConfig()
+      .then(async (cfg) => {
+        if (
+          cachedElevenLabsHandoff?.targetTabId &&
+          senderTabId &&
+          senderTabId !== cachedElevenLabsHandoff.targetTabId &&
+          Date.now() - cachedElevenLabsHandoff.targetAssignedAt < 15000
+        ) {
+          const targetStillOpen = await chrome.tabs
+            .get(cachedElevenLabsHandoff.targetTabId)
+            .catch(() => null);
+          if (targetStillOpen) {
+            sendResponse({ ok: true, data: { pending: false } });
+            return;
+          }
+          cachedElevenLabsHandoff.targetTabId = null;
+        }
+
+        const baseUrl = cfg.serverUrl.replace(/\/+$/, '');
+        const r = await fetch(`${baseUrl}/api/handoff/elevenlabs?t=${Date.now()}`, {
+          cache: 'no-store',
+          headers: { 'Cache-Control': 'no-cache' },
+        });
+        const data = await r.json();
+        if (r.ok && data?.pending && data?.id && data?.text) {
+          const prevTargetTabId =
+            cachedElevenLabsHandoff?.id === data.id ? cachedElevenLabsHandoff.targetTabId : null;
+          const prevAssignedAt =
+            cachedElevenLabsHandoff?.id === data.id ? cachedElevenLabsHandoff.targetAssignedAt : 0;
+          cachedElevenLabsHandoff = {
+            id: data.id,
+            text: data.text,
+            createdAt: data.createdAt || Date.now(),
+            targetTabId: prevTargetTabId,
+            targetAssignedAt: prevAssignedAt,
+          };
+        } else if (r.ok && !data?.pending) {
+          cachedElevenLabsHandoff = null;
+        }
+        sendResponse({ ok: r.ok, data });
+      })
+      .catch((err) => {
+        if (
+          cachedElevenLabsHandoff &&
+          Date.now() - cachedElevenLabsHandoff.createdAt <= ELEVENLABS_HANDOFF_TTL_MS
+        ) {
+          sendResponse({
+            ok: true,
+            data: {
+              pending: true,
+              id: cachedElevenLabsHandoff.id,
+              text: cachedElevenLabsHandoff.text,
+            },
+          });
+          return;
+        }
+        sendResponse({ ok: false, error: err.message });
+      });
+    return true;
+  }
+
   if (message?.type === 'ASS_ACK_ELEVENLABS_HANDOFF') {
+    if (!message.id || cachedElevenLabsHandoff?.id === message.id) {
+      cachedElevenLabsHandoff = null;
+    }
     postJsonToServer('/api/handoff/elevenlabs/ack', { id: message.id })
       .then((res) => sendResponse({ ok: true, data: res }))
       .catch((err) => sendResponse({ ok: false, error: err.message }));

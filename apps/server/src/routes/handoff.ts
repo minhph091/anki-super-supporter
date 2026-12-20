@@ -7,6 +7,7 @@ let pendingElevenLabsHandoff: { id: string; text: string; createdAt: number } | 
 
 export async function registerHandoffRoutes(app: FastifyInstance): Promise<void> {
   app.post<{ Body: { text?: string } }>('/api/handoff/elevenlabs', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store, no-cache, must-revalidate');
     const clean = cleanTextForTts(String(req.body?.text ?? ''));
     if (!clean) {
       return reply.code(400).send({ error: 'Câu ví dụ đang trống.' });
@@ -16,10 +17,16 @@ export async function registerHandoffRoutes(app: FastifyInstance): Promise<void>
       text: clean,
       createdAt: Date.now(),
     };
-    return { ok: true, id: pendingElevenLabsHandoff.id, text: clean };
+    return {
+      ok: true,
+      id: pendingElevenLabsHandoff.id,
+      text: clean,
+      createdAt: pendingElevenLabsHandoff.createdAt,
+    };
   });
 
-  app.get('/api/handoff/elevenlabs', async () => {
+  app.get('/api/handoff/elevenlabs', async (_req, reply) => {
+    reply.header('Cache-Control', 'no-store, no-cache, must-revalidate');
     if (!pendingElevenLabsHandoff) {
       return { pending: false };
     }
@@ -31,10 +38,12 @@ export async function registerHandoffRoutes(app: FastifyInstance): Promise<void>
       pending: true,
       id: pendingElevenLabsHandoff.id,
       text: pendingElevenLabsHandoff.text,
+      createdAt: pendingElevenLabsHandoff.createdAt,
     };
   });
 
-  app.post<{ Body: { id?: string } }>('/api/handoff/elevenlabs/ack', async (req) => {
+  app.post<{ Body: { id?: string } }>('/api/handoff/elevenlabs/ack', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store, no-cache, must-revalidate');
     if (pendingElevenLabsHandoff && (!req.body?.id || pendingElevenLabsHandoff.id === req.body.id)) {
       pendingElevenLabsHandoff = null;
       return { cleared: true };

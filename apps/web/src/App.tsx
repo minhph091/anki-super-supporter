@@ -1009,12 +1009,56 @@ export function App() {
     if (selectedExampleTakeId === id) setSelectedExampleTakeId(null);
   };
 
+  const openElevenLabsViaExtensionBridge = (payload: {
+    id: string;
+    text: string;
+    url: string;
+  }): Promise<boolean> => {
+    if (!document.documentElement.dataset.assExtBridgeToken) {
+      return Promise.resolve(false);
+    }
+    return new Promise((resolve) => {
+      const requestId = `el_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      let settled = false;
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener('message', onMsg);
+        window.clearTimeout(timer);
+        resolve(ok);
+      };
+      const onMsg = (event: MessageEvent) => {
+        if (event.source !== window) return;
+        const data = event.data as
+          | { type?: string; requestId?: string; ok?: boolean }
+          | undefined;
+        if (data?.type === 'ASS_WEB_OPEN_ELEVENLABS_RESULT' && data.requestId === requestId) {
+          finish(Boolean(data.ok));
+        }
+      };
+      const timer = window.setTimeout(() => finish(false), 550);
+      window.addEventListener('message', onMsg);
+      window.postMessage(
+        {
+          type: 'ASS_WEB_OPEN_ELEVENLABS',
+          requestId,
+          id: payload.id,
+          text: payload.text,
+          url: payload.url,
+        },
+        '*',
+      );
+    });
+  };
+
   const openElevenLabsHandoff = async (rawText: string, label: string) => {
     const clean = cleanTextForTts(rawText);
     const targetUrl = 'https://elevenlabs.io/app/speech-synthesis/text-to-speech';
+    let handoffId = '';
     if (clean) {
       try {
-        await api.sendElevenLabsHandoff(clean);
+        const res = await api.sendElevenLabsHandoff(clean);
+        handoffId = res.id;
         showToast(
           `Đã gửi ${label} sang ElevenLabs (Extension sẽ tự điền vào ô nhập).`,
           'success',
@@ -1028,7 +1072,14 @@ export function App() {
         );
       }
     }
-    window.open(targetUrl, 'ass_elevenlabs');
+    const openedViaBridge = await openElevenLabsViaExtensionBridge({
+      id: handoffId,
+      text: clean,
+      url: targetUrl,
+    });
+    if (!openedViaBridge) {
+      window.open(targetUrl, 'ass_elevenlabs');
+    }
   };
 
   const handleOpenElevenLabsWithWord = () => {
