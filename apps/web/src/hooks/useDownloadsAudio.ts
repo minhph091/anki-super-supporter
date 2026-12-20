@@ -55,7 +55,10 @@ export function useDownloadsAudio({
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const knownTopFileIdRef = useRef<string | null>(null);
+  const knownTopFileKeyRef = useRef<string | null>(null);
+
+  const toFileKey = (f: DownloadedAudioFile | undefined | null) =>
+    f ? `${f.id}:${f.modifiedMs}` : null;
 
   const removeFileLocal = useCallback((id: string) => {
     setFiles((prev) => prev.filter((f) => f.id !== id));
@@ -82,7 +85,7 @@ export function useDownloadsAudio({
           kind === 'word'
             ? await api.listWordDownloadedAudio({ filter: effectiveFilter })
             : await api.listDownloadedAudio({ filter: effectiveFilter });
-        knownTopFileIdRef.current = res.files[0]?.id ?? null;
+        knownTopFileKeyRef.current = toFileKey(res.files[0]);
         setFiles(res.files);
         setDir(res.dir);
         if (res.error) setError(res.error);
@@ -145,13 +148,14 @@ export function useDownloadsAudio({
   const handleSseScan = useCallback(
     (scan: DownloadsScanResponse) => {
       const newest = scan.files[0] ?? null;
-      const isBrandNew = Boolean(newest && newest.id !== knownTopFileIdRef.current);
+      const newestKey = toFileKey(newest);
+      const isBrandNew = Boolean(newestKey && newestKey !== knownTopFileKeyRef.current);
 
       if (kind === 'example') {
         setDir(scan.dir);
         setError(scan.error ?? null);
         if (scan.filterMode === filter) {
-          knownTopFileIdRef.current = newest?.id ?? null;
+          knownTopFileKeyRef.current = newestKey;
           setFiles(scan.files);
           if (newest) {
             const policy = getAutoSelectPolicy?.(newest.id, isBrandNew) ?? 'skip';
@@ -192,7 +196,7 @@ export function useDownloadsAudio({
       }
 
       if (scan.filterMode === filter) {
-        knownTopFileIdRef.current = newest?.id ?? null;
+        knownTopFileKeyRef.current = newestKey;
         setDir(scan.dir);
         setError(scan.error ?? null);
         setFiles(scan.files);

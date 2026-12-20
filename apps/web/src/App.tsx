@@ -98,13 +98,11 @@ export function App() {
   const autoEdgeExampleSeqRef = useRef(0);
 
   // Track which slot ("word" vs "example") recently clicked "Mở & Điền ElevenLabs"
-  // so newly downloaded files in a shared Downloads folder auto-select into the intended slot.
-  // Keep `claimedFileId` so when both SSE channels fire back-to-back for the same new file,
-  // the sibling slot knows the file was already claimed and skips it.
+  // so newly downloaded (and re-downloaded) files in a shared Downloads folder always
+  // auto-select into the intended slot without leaking into the sibling slot.
   const lastElevenLabsIntentRef = useRef<{
     kind: 'word' | 'example';
     at: number;
-    claimedFileId?: string;
   } | null>(null);
   const lastDownloadToastRef = useRef<{ filename: string; at: number } | null>(null);
   const syncDeleteWordRef = useRef<(id: string) => void>(() => {});
@@ -129,17 +127,14 @@ export function App() {
   );
 
   const getWordAutoSelectPolicy = useCallback(
-    (newestFileId: string, isBrandNewFile: boolean): 'force' | 'if_empty' | 'skip' => {
+    (_newestFileId: string, isBrandNewFile: boolean): 'force' | 'if_empty' | 'skip' => {
       if (!isBrandNewFile) return 'skip';
       const intent = lastElevenLabsIntentRef.current;
       const isFreshIntent = Boolean(intent && Date.now() - intent.at < 5 * 60 * 1000);
       if (isFreshIntent && intent) {
-        // Already claimed by Example Audio on the sibling SSE channel 1ms earlier
-        if (intent.kind === 'example' && (!intent.claimedFileId || intent.claimedFileId === newestFileId)) {
-          return 'skip';
-        }
-        if (intent.kind === 'word' && (!intent.claimedFileId || intent.claimedFileId === newestFileId)) {
-          intent.claimedFileId = newestFileId;
+        if (intent.kind === 'example') return 'skip';
+        if (intent.kind === 'word') {
+          intent.at = Date.now();
           return 'force';
         }
       }
@@ -149,16 +144,14 @@ export function App() {
   );
 
   const getExampleAutoSelectPolicy = useCallback(
-    (newestFileId: string, isBrandNewFile: boolean): 'force' | 'if_empty' | 'skip' => {
+    (_newestFileId: string, isBrandNewFile: boolean): 'force' | 'if_empty' | 'skip' => {
       if (!isBrandNewFile) return 'skip';
       const intent = lastElevenLabsIntentRef.current;
       const isFreshIntent = Boolean(intent && Date.now() - intent.at < 5 * 60 * 1000);
       if (isFreshIntent && intent) {
-        if (intent.kind === 'word' && (!intent.claimedFileId || intent.claimedFileId === newestFileId)) {
-          return 'skip';
-        }
-        if (intent.kind === 'example' && (!intent.claimedFileId || intent.claimedFileId === newestFileId)) {
-          intent.claimedFileId = newestFileId;
+        if (intent.kind === 'word') return 'skip';
+        if (intent.kind === 'example') {
+          intent.at = Date.now();
           return 'force';
         }
       }
@@ -660,6 +653,7 @@ export function App() {
       setSelectedExampleTakeId(null);
       lastAutoEdgeWordKeyRef.current = '';
       lastAutoEdgeExampleKeyRef.current = '';
+      lastElevenLabsIntentRef.current = null;
       wordDownloads.clearSelection(wordDownloads.filter === 'cambridge_audio');
       exampleDownloads.clearSelection(false);
       void api.clearCambridgeAudios().catch(() => {});
@@ -927,6 +921,7 @@ export function App() {
   const activeElevenSpeed = activeElevenCfg.speed ?? 1.0;
 
   const handleGenerateWordAudio = async () => {
+    autoEdgeWordSeqRef.current += 1;
     setWordAudioLoading(true);
     setWordAudioError(null);
     try {
@@ -975,6 +970,7 @@ export function App() {
   };
 
   const handleGenerateExampleAudio = async () => {
+    autoEdgeExampleSeqRef.current += 1;
     setExampleAudioLoading(true);
     setExampleAudioError(null);
     try {
