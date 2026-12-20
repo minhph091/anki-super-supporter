@@ -272,10 +272,10 @@ export const api = {
       body: '{}',
     }),
 
-  sendElevenLabsHandoff: (text: string, label?: string) =>
+  sendElevenLabsHandoff: (text: string) =>
     requestJson<{ ok: boolean; id: string; text: string }>('/api/handoff/elevenlabs', {
       method: 'POST',
-      body: JSON.stringify({ text, ...(label ? { label } : {}) }),
+      body: JSON.stringify({ text }),
     }),
 
   getAnkiStatus: () =>

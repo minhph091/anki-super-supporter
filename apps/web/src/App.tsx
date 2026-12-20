@@ -105,8 +105,8 @@ export function App() {
     at: number;
   } | null>(null);
   const lastDownloadToastRef = useRef<{ filename: string; at: number } | null>(null);
-  const syncDeleteWordRef = useRef<(id: string) => void>(() => { });
-  const syncDeleteExampleRef = useRef<(id: string) => void>(() => { });
+  const syncDeleteWordRef = useRef<(id: string) => void>(() => {});
+  const syncDeleteExampleRef = useRef<(id: string) => void>(() => {});
 
   const notifyNewDownloadFile = useCallback(
     (filename: string, kind: 'example' | 'word') => {
@@ -180,11 +180,11 @@ export function App() {
 
   const sharesSameDownloadsFolder = Boolean(
     settings.wordAudioSource === 'folder_scan' &&
-    settings.exampleAudioSource === 'elevenlabs_downloads' &&
-    wordDownloads.filter !== 'cambridge_audio' &&
-    wordDownloads.dir.trim() &&
-    exampleDownloads.dir.trim() &&
-    wordDownloads.dir.trim().toLowerCase() === exampleDownloads.dir.trim().toLowerCase(),
+      settings.exampleAudioSource === 'elevenlabs_downloads' &&
+      wordDownloads.filter !== 'cambridge_audio' &&
+      wordDownloads.dir.trim() &&
+      exampleDownloads.dir.trim() &&
+      wordDownloads.dir.trim().toLowerCase() === exampleDownloads.dir.trim().toLowerCase(),
   );
 
   syncDeleteWordRef.current = (id: string) => {
@@ -209,9 +209,9 @@ export function App() {
         setDictData((prev) =>
           prev
             ? {
-              ...prev,
-              entryError: `Không tìm thấy mục từ "${missingWord}" trên Cambridge Dictionary.`,
-            }
+                ...prev,
+                entryError: `Không tìm thấy mục từ "${missingWord}" trên Cambridge Dictionary.`,
+              }
             : prev,
         );
       }
@@ -259,8 +259,8 @@ export function App() {
           const matched =
             (lookupLangDef.normalizePos && draft.fields.partOfSpeech
               ? readingItems.find(
-                (r) => normalizePos(r.pos) === normalizePos(draft.fields.partOfSpeech),
-              )
+                  (r) => normalizePos(r.pos) === normalizePos(draft.fields.partOfSpeech),
+                )
               : undefined) ?? readingItems[0];
           const formattedReading = lookupLangDef.stripReadingSlashes
             ? stripIpaSlashes(matched.reading)
@@ -355,8 +355,8 @@ export function App() {
 
   // Load settings & status on mount; clear any leftover temporary Cambridge audio & unused temp images
   useEffect(() => {
-    void api.clearCambridgeAudios().catch(() => { });
-    void api.clearTempImages().catch(() => { });
+    void api.clearCambridgeAudios().catch(() => {});
+    void api.clearTempImages().catch(() => {});
     api
       .getSettings()
       .then((s) => {
@@ -404,9 +404,9 @@ export function App() {
       } else if (msg.target === 'example_en') {
         const formattedExample = settings.gemini.boldTargetWord
           ? autoBoldTargetWordInExample(msg.text, draft.fields.word, {
-            lang: activeLang,
-            pastForms: draft.fields.pastForms,
-          })
+              lang: activeLang,
+              pastForms: draft.fields.pastForms,
+            })
           : msg.text;
         draft.setField('exampleEn', (prev) =>
           msg.mode === 'append' && prev.trim()
@@ -656,7 +656,7 @@ export function App() {
       lastElevenLabsIntentRef.current = null;
       wordDownloads.clearSelection(wordDownloads.filter === 'cambridge_audio');
       exampleDownloads.clearSelection(false);
-      void api.clearCambridgeAudios().catch(() => { });
+      void api.clearCambridgeAudios().catch(() => {});
       setWordAudioError(null);
       setExampleAudioError(null);
 
@@ -929,30 +929,30 @@ export function App() {
       const take = await api.generateWordAudio(
         source === 'edge_tts'
           ? {
-            text: draft.fields.word,
-            provider: 'edge',
-            lang: activeLang,
-            voice: activeEdgeVoice,
-            speed: activeEdgeRate,
-          }
+              text: draft.fields.word,
+              provider: 'edge',
+              lang: activeLang,
+              voice: activeEdgeVoice,
+              speed: activeEdgeRate,
+            }
           : source === 'elevenlabs_api'
             ? {
-              text: draft.fields.word,
-              provider: 'elevenlabs',
-              lang: activeLang,
-              model: activeElevenModelId,
-              voice: activeElevenVoiceId,
-              voiceName: activeElevenVoiceLabel,
-              speed: activeElevenSpeed,
-            }
+                text: draft.fields.word,
+                provider: 'elevenlabs',
+                lang: activeLang,
+                model: activeElevenModelId,
+                voice: activeElevenVoiceId,
+                voiceName: activeElevenVoiceLabel,
+                speed: activeElevenSpeed,
+              }
             : {
-              text: draft.fields.word,
-              provider: 'openai',
-              model: wordModelOverride,
-              voice: activeProfile.ttsVoice || settings.openai.voice || 'alloy',
-              speed: wordSpeedOverride,
-              instructions: activeProfile.ttsInstructions || settings.openai.instructions,
-            },
+                text: draft.fields.word,
+                provider: 'openai',
+                model: wordModelOverride,
+                voice: activeProfile.ttsVoice || settings.openai.voice || 'alloy',
+                speed: wordSpeedOverride,
+                instructions: activeProfile.ttsInstructions || settings.openai.instructions,
+              },
       );
       setWordTakes((prev) => [...prev, take]);
       setSelectedWordTakeId(take.id);
@@ -964,7 +964,7 @@ export function App() {
   };
 
   const handleDeleteWordTake = async (id: string) => {
-    await api.deleteAudioTake(id).catch(() => { });
+    await api.deleteAudioTake(id).catch(() => {});
     setWordTakes((prev) => prev.filter((t) => t.id !== id));
     if (selectedWordTakeId === id) setSelectedWordTakeId(null);
   };
@@ -978,21 +978,21 @@ export function App() {
       const take = await api.generateExampleAudio(
         isEleven
           ? {
-            text: cleanTextForTts(draft.fields.exampleEn),
-            provider: 'elevenlabs',
-            lang: activeLang,
-            model: activeElevenModelId,
-            voice: activeElevenVoiceId,
-            voiceName: activeElevenVoiceLabel,
-            speed: activeElevenSpeed,
-          }
+              text: cleanTextForTts(draft.fields.exampleEn),
+              provider: 'elevenlabs',
+              lang: activeLang,
+              model: activeElevenModelId,
+              voice: activeElevenVoiceId,
+              voiceName: activeElevenVoiceLabel,
+              speed: activeElevenSpeed,
+            }
           : {
-            text: cleanTextForTts(draft.fields.exampleEn),
-            provider: 'edge',
-            lang: activeLang,
-            voice: activeEdgeVoice,
-            speed: activeEdgeRate,
-          },
+              text: cleanTextForTts(draft.fields.exampleEn),
+              provider: 'edge',
+              lang: activeLang,
+              voice: activeEdgeVoice,
+              speed: activeEdgeRate,
+            },
       );
       setExampleTakes((prev) => [...prev, take]);
       setSelectedExampleTakeId(take.id);
@@ -1004,63 +1004,17 @@ export function App() {
   };
 
   const handleDeleteExampleTake = async (id: string) => {
-    await api.deleteAudioTake(id).catch(() => { });
+    await api.deleteAudioTake(id).catch(() => {});
     setExampleTakes((prev) => prev.filter((t) => t.id !== id));
     if (selectedExampleTakeId === id) setSelectedExampleTakeId(null);
-  };
-
-  const openElevenLabsTabViaExtension = (payload: {
-    url: string;
-    id?: string;
-    text?: string;
-    label?: string;
-  }): Promise<boolean> => {
-    if (document.documentElement.dataset.assExtAutosync !== '1') {
-      return Promise.resolve(false);
-    }
-    const requestId = `el_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    return new Promise((resolve) => {
-      let settled = false;
-      const done = (ok: boolean) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        window.removeEventListener('message', onMessage);
-        resolve(ok);
-      };
-      const onMessage = (event: MessageEvent) => {
-        if (event.source !== window) return;
-        const data = event.data as
-          | { type?: string; requestId?: string; ok?: boolean }
-          | undefined;
-        if (data?.type === 'ASS_WEB_OPEN_ELEVENLABS_RESULT' && data.requestId === requestId) {
-          done(Boolean(data.ok));
-        }
-      };
-      const timer = setTimeout(() => done(false), 450);
-      window.addEventListener('message', onMessage);
-      window.postMessage(
-        {
-          type: 'ASS_WEB_OPEN_ELEVENLABS',
-          requestId,
-          url: payload.url,
-          id: payload.id,
-          text: payload.text,
-          label: payload.label,
-        },
-        '*',
-      );
-    });
   };
 
   const openElevenLabsHandoff = async (rawText: string, label: string) => {
     const clean = cleanTextForTts(rawText);
     const targetUrl = 'https://elevenlabs.io/app/speech-synthesis/text-to-speech';
-    let handoffId: string | undefined;
     if (clean) {
       try {
-        const res = await api.sendElevenLabsHandoff(clean, label);
-        handoffId = res.id;
+        await api.sendElevenLabsHandoff(clean);
         showToast(
           `Đã gửi ${label} sang ElevenLabs (Extension sẽ tự điền vào ô nhập).`,
           'success',
@@ -1074,15 +1028,7 @@ export function App() {
         );
       }
     }
-    const openedByExtension = await openElevenLabsTabViaExtension({
-      url: targetUrl,
-      id: handoffId,
-      text: clean,
-      label,
-    });
-    if (!openedByExtension) {
-      window.open(targetUrl, 'ass_elevenlabs');
-    }
+    window.open(targetUrl, 'ass_elevenlabs');
   };
 
   const handleOpenElevenLabsWithWord = () => {
@@ -1203,8 +1149,8 @@ export function App() {
           vis.wordAudio && isWordFolderMode ? wordDownloads.selectedFileId : null,
         exampleAudioTakeId:
           vis.exampleAudio &&
-            (settings.exampleAudioSource === 'edge_tts' ||
-              settings.exampleAudioSource === 'elevenlabs_api')
+          (settings.exampleAudioSource === 'edge_tts' ||
+            settings.exampleAudioSource === 'elevenlabs_api')
             ? selectedExampleTakeId
             : null,
         exampleDownloadFileId:
@@ -1220,9 +1166,9 @@ export function App() {
       );
       const deletedWordSource = Boolean(
         isWordFolderMode &&
-        wordDownloads.filter !== 'cambridge_audio' &&
-        wordDownloads.selectedFileId &&
-        settings.wordAudioDownloads.deleteSourceAfterSave,
+          wordDownloads.filter !== 'cambridge_audio' &&
+          wordDownloads.selectedFileId &&
+          settings.wordAudioDownloads.deleteSourceAfterSave,
       );
 
       if (deletedExampleSource || (sharesSameDownloadsFolder && deletedWordSource)) {
@@ -1736,9 +1682,9 @@ export function App() {
                   onUseExample={(ex, exVi) => {
                     const formattedExample = settings.gemini.boldTargetWord
                       ? autoBoldTargetWordInExample(ex, draft.fields.word, {
-                        lang: activeLang,
-                        pastForms: draft.fields.pastForms,
-                      })
+                          lang: activeLang,
+                          pastForms: draft.fields.pastForms,
+                        })
                       : ex;
                     draft.setField('exampleEn', formattedExample);
                     triggerFieldFlash('example_en');
@@ -1842,7 +1788,7 @@ export function App() {
           visibility.exampleAudio &&
           Boolean(
             (settings.exampleAudioSource === 'edge_tts' ||
-              settings.exampleAudioSource === 'elevenlabs_api'
+            settings.exampleAudioSource === 'elevenlabs_api'
               ? selectedExampleTakeId
               : exampleDownloads.selectedFileId) || existingExampleAudio.trim(),
           )
